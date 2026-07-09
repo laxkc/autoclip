@@ -1,0 +1,129 @@
+"""Central configuration: paths, models, signal weights, Claude invocation.
+
+Values here are the knobs referenced throughout docs/. Environment overrides
+use the AUTOCLIP_ prefix (e.g. AUTOCLIP_HOME, AUTOCLIP_CLAUDE_BINARY).
+"""
+
+from __future__ import annotations
+
+import functools
+import os
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+AUTOCLIP_HOME = Path(os.environ.get("AUTOCLIP_HOME", Path.home() / "AutoClip"))
+LIBRARY_DIR = AUTOCLIP_HOME / "library"
+
+# --- transcription (docs/03 stage 3) ---
+WHISPER_MODEL = "medium"
+WHISPER_MODEL_FAST = "tiny"
+WHISPER_COMPUTE_TYPE = "int8"
+
+# --- scene detection (docs/03 stage 4) ---
+SCENE_THRESHOLD = 27.0
+
+# --- signals (docs/03 stage 5) ---
+MOTION_SAMPLE_FPS = 2.0
+LOUDNESS_WINDOW_SEC = 0.5
+AUDIO_SPIKE_ROLLING_SEC = 10
+
+# --- subject detection (docs/03 stage 5, Phase 4) ---
+SUBJECTS_ENABLED = os.environ.get("AUTOCLIP_SUBJECTS", "1") != "0"
+YOLO_MODEL = "yolov8n.pt"
+YOLO_SAMPLE_FPS = 1.0
+YOLO_CONF = 0.35
+# COCO ids: person + all animal classes
+SUBJECT_CLASSES = {0, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23}
+ANIMAL_CLASSES = SUBJECT_CLASSES - {0}
+
+# --- candidate generation (docs/03 stage 6) ---
+MIN_CLIP_SEC = 15.0
+MAX_CLIP_SEC = 60.0
+MERGE_GAP_SEC = 3.0
+MAX_BORING_RATIO = 0.40
+BORING_MOTION_MAX = 0.10  # normalized motion below this counts as static
+CANDIDATE_POOL = 15  # best10 preset overrides to 25
+EXCERPT_CONTEXT_SEC = 10.0
+
+# --- Claude reasoning (docs/04) ---
+CLAUDE_BINARY = os.environ.get("AUTOCLIP_CLAUDE_BINARY", "claude")
+CLAUDE_MODEL = os.environ.get("AUTOCLIP_CLAUDE_MODEL", "sonnet")
+CLAUDE_TIMEOUT_SEC = 180
+CLAUDE_MAX_RETRIES = 1
+
+# --- render (docs/03 stage 8) ---
+RENDER_WIDTH = 1080
+RENDER_HEIGHT = 1920
+RENDER_BITRATE = "8M"
+VIDEO_ENCODER = "h264_videotoolbox"  # falls back to libx264 if unavailable
+HOOK_OVERLAY_SEC = 2.5
+LOUDNORM = "loudnorm=I=-16:TP=-1.5:LRA=11"
+
+
+@functools.cache
+def ffmpeg_paths() -> tuple[str, str]:
+    """(ffmpeg, ffprobe) — system binaries if ffmpeg has libass (needed to
+    burn subtitles), otherwise the bundled static-ffmpeg full build."""
+    sys_ffmpeg = shutil.which("ffmpeg")
+    sys_ffprobe = shutil.which("ffprobe")
+    if sys_ffmpeg and sys_ffprobe:
+        try:
+            filters = subprocess.run(
+                [sys_ffmpeg, "-hide_banner", "-filters"],
+                capture_output=True, text=True, timeout=15,
+            ).stdout
+            if " ass " in filters:
+                return sys_ffmpeg, sys_ffprobe
+        except (subprocess.SubprocessError, OSError):
+            pass
+    from static_ffmpeg import run as static_run
+    return static_run.get_or_fetch_platform_executables_else_raise()
+
+
+@dataclass(frozen=True)
+class Preset:
+    """Signal weights + candidate pool + top-N per preset (docs/06)."""
+
+    name: str
+    weights: dict[str, float] = field(default_factory=dict)
+    pool: int = CANDIDATE_POOL
+    top_n: int = 5
+
+
+# clip categories the auto mode organizes output into (docs/06)
+CATEGORIES = ["funny_animal_reaction", "emotional_rescue", "educational_fact",
+              "viral_moment", "action", "cute", "before_after"]
+AUTO_TOP_PER_CATEGORY = 3
+AUTO_MIN_SCORE = 5.0
+
+PRESETS: dict[str, Preset] = {
+    # default: balanced signal weights, big pool; Claude assigns each
+    # candidate its best-fit category and we keep the top N per category
+    "auto": Preset("auto", {
+        "audio_spike": 0.20, "motion": 0.20, "audio_energy": 0.15,
+        "speech_density": 0.20, "scene_change": 0.15, "silence": -0.15,
+        "subject_presence": 0.10,
+    }, pool=25, top_n=21),
+    "funny": Preset("funny", {
+        "audio_spike": 0.30, "motion": 0.30, "audio_energy": 0.15,
+        "speech_density": 0.05, "scene_change": 0.20, "silence": -0.20, "subject_presence": 0.15,
+    }),
+    "emotional": Preset("emotional", {
+        "audio_spike": 0.15, "motion": 0.15, "audio_energy": 0.20,
+        "speech_density": 0.20, "scene_change": 0.10, "silence": -0.05, "subject_presence": 0.15,
+    }),
+    "educational": Preset("educational", {
+        "audio_spike": 0.05, "motion": 0.05, "audio_energy": 0.10,
+        "speech_density": 0.50, "scene_change": 0.05, "silence": -0.20, "subject_presence": 0.05,
+    }),
+    "viral": Preset("viral", {
+        "audio_spike": 0.25, "motion": 0.25, "audio_energy": 0.15,
+        "speech_density": 0.10, "scene_change": 0.20, "silence": -0.20, "subject_presence": 0.10,
+    }),
+    "best10": Preset("best10", {
+        "audio_spike": 0.20, "motion": 0.20, "audio_energy": 0.15,
+        "speech_density": 0.20, "scene_change": 0.15, "silence": -0.15, "subject_presence": 0.10,
+    }, pool=25, top_n=10),
+}

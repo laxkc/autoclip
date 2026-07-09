@@ -1,0 +1,99 @@
+# 07 — Build Phases & Status
+
+## Phase 1 — CLI pipeline  ◀ CURRENT
+
+`uv run autoclip process VIDEO.mp4 --preset funny`
+→ prints top-5 candidates (times, scores, hooks, reasons)
+→ renders 5 vertical subtitled MP4s into the library folder.
+
+Flags: `--preset` (funny|emotional|educational|viral|best10), `--fast`
+(whisper tiny), `--no-llm` (signal-only, skip Claude), `--force` (redo stages),
+`--top N`, `--no-render`.
+
+**Accept when:** on a real animal video, ≥3 of 5 clips are genuinely postable.
+
+## Phase 2 — API + jobs  ✅ DONE (2026-07-09)
+
+FastAPI wraps the pipeline; SQLite jobs table + worker process; media served
+over HTTP; yt-dlp metadata path for owned YouTube links.
+**Accepted:** upload + poll + clip list + render-on-approve + download all
+verified via curl; analysis_only render returns 403 at the API and raises in
+the worker. Run with `make dev` (API on :8787 — 8000 is taken on this
+machine; worker polls the jobs table). API+worker live in the `autoclip`
+package (`autoclip/api.py`, `autoclip/worker.py`, `autoclip/db.py`) — the
+`apps/api` split can happen if they ever separate.
+
+## Phase 3 — Dashboard  ✅ ACCEPTED (2026-07-09)
+
+Automated Playwright E2E (`apps/web/tests/e2e.mjs`, run against `make dev`):
+11/11 checks — library, rights-gate blocking, upload→process→clips, heatmap,
+hook-edit persistence, approve→render→download (12MB MP4), reject,
+analysis-only guard; zero console errors. Screenshots verified visually.
+Bugs found by testing and fixed: (1) template globals.css overrode the dark
+theme in light-mode browsers (unlayered body rule beats Tailwind utilities;
+also required clearing Turbopack's persistent `.next` cache to see the fix);
+(2) re-processing a video duplicated already-approved clips — worker now
+skips candidates overlapping kept clips.
+
+## Phase 3 (original spec)
+
+Next.js 16 (apps/web): Library / New video (rights gate + preset) /
+Job progress (stage chips + polling) / Clip review (source-seek preview,
+signal heat-map, hook/caption/trim editing, approve → render → download,
+reject; analysis_only videos show "export disabled").
+`make dev` runs api (:8787) + worker + web (:3000). Small API calls go
+through the Next `/api/*` rewrite proxy; **uploads go directly to FastAPI**
+(Next proxy caps request bodies at 10MB). All routes and every API call the
+UI makes were verified over HTTP; visual click-through by the user is the
+remaining acceptance step. Deferred to Phase 4: word-snap trim, hook
+regenerate button.
+
+## Phase 4 — Quality upgrades (in order)
+
+1. ✅ YOLOv8n animal/subject detection → `subject_presence/size/cx` signal
+   columns + subject-centered 9:16 crop (2026-07-09; verified on duckling
+   footage: animals in 47/181s, crop offsets ±129px tracking the subject)
+2. ✅ Hook regenerate: `adapter.regenerate_hook` (small live Claude call),
+   `POST /clips/{id}/regenerate_hook`, ↻ button in the review UI; the
+   old→new hook pair lands in `feedback` (source: "regenerate") (2026-07-09)
+3. ✅ Word-snap trim: review UI trim inputs snap to the nearest whisper word
+   boundary within 1.5 s on blur (2026-07-09)
+4. ✅ Loop-potential detection: first/last-frame similarity per candidate,
+   appended to the signal summary Claude scores against (2026-07-09)
+5. Full preset rubric library refinement
+6. Watermark/logo **detector** → warn + require rights confirmation (never remove)
+7. Feedback-driven tuning: Claude analyzes approved vs rejected clips → weight advice
+8. Ollama backend option (fully offline reasoning)
+
+## Never building
+
+Auto-posting · arbitrary-video downloader · watermark removal · mobile app ·
+from-scratch timeline editor.
+
+## Phase 5 — Redesign + multi-category (2026-07-09)  ✅
+
+User-driven revision, all verified by 15/15 Playwright E2E checks:
+- **Auto multi-category mode is the default**: Claude assigns each candidate
+  its best-fit category and scores it against that category's rubric; top 3
+  per category become clips (`select_clips`). Presets remain under Advanced.
+- Rights wall removed from the form: uploads default owned (footnote opt-out
+  to analysis-only); YouTube keeps the license check + "my channel" checkbox.
+  Backend enforcement unchanged.
+- Delete video / delete clip endpoints + confirm UI; Exports page grouped by
+  category with zip download (`/exports`, `/exports/zip?category=`).
+- Real ffmpeg thumbnails (video poster + per-clip frame, on-demand, cached).
+- Professional UI: library card grid with live status chips, category-grouped
+  review with breakdown bars, toasts, skeletons, sticky nav.
+- Correctness: trim offsets clamp to ±5 (were rejected — cost clips their
+  hooks); fallback scores capped at 6.9; live transcribe progress; orphaned
+  running jobs requeue on worker start.
+
+## Status log
+
+- 2026-07-09: Docs written. Phase 1 implementation started.
+- 2026-07-09: Phase 1 CLI complete and smoke-tested end-to-end on a synthetic
+  video (stages 1-8 incl. render) plus a live `claude -p` scoring call.
+  Notes: Homebrew ffmpeg lacks libass → `config.ffmpeg_paths()` falls back to
+  the bundled static-ffmpeg full build. `--mcp-config` needs
+  `{"mcpServers": {}}`. Next: validate on a real animal video (Phase 1
+  acceptance), then Phase 2.

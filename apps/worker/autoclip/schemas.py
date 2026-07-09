@@ -1,0 +1,119 @@
+"""Pydantic models mirroring docs/05-schemas.md and the docs/04 LLM contract."""
+
+from __future__ import annotations
+
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field, field_validator
+
+RightsStatus = Literal["owned", "permitted", "cc", "analysis_only"]
+
+
+class VideoMeta(BaseModel):
+    video_id: str
+    title: str
+    source_type: Literal["upload", "youtube_own", "library"] = "upload"
+    source_url: Optional[str] = None
+    rights_status: RightsStatus
+    rights_note: str = ""
+    duration: float
+    fps: float
+    width: int
+    height: int
+    video_codec: str = ""
+    created_at: str
+
+
+class Word(BaseModel):
+    word: str
+    start: float
+    end: float
+
+
+class TranscriptSegment(BaseModel):
+    start: float
+    end: float
+    text: str
+    words: list[Word] = []
+
+
+class Transcript(BaseModel):
+    language: str = ""
+    model: str = ""
+    segments: list[TranscriptSegment] = []
+
+
+class Scene(BaseModel):
+    start: float
+    end: float
+
+
+class SceneList(BaseModel):
+    detector: str = "content"
+    threshold: float = 27.0
+    scenes: list[Scene] = []
+
+
+class Signals(BaseModel):
+    seconds: int
+    columns: dict[str, list[float]]
+
+
+class Candidate(BaseModel):
+    id: int
+    start: float
+    end: float
+    interest: float
+    transcript_excerpt: str = ""
+    signal_summary: str = ""
+    scene_aligned: bool = True
+
+
+class CandidateList(BaseModel):
+    preset: str
+    candidates: list[Candidate] = []
+
+
+class TrimSuggestion(BaseModel):
+    """Offsets outside ±5s are clamped, not rejected (docs/04) — an
+    over-eager trim from Claude must not cost a clip its verdict."""
+
+    start_offset: float = 0.0
+    end_offset: float = 0.0
+
+    @field_validator("start_offset", "end_offset", mode="before")
+    @classmethod
+    def _clamp(cls, v: object) -> float:
+        try:
+            f = float(v)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return 0.0
+        return max(-5.0, min(5.0, f))
+
+
+class ScoreBreakdown(BaseModel):
+    hook: int = Field(ge=0, le=10)
+    action: int = Field(ge=0, le=10)
+    emotion: int = Field(ge=0, le=10)
+    clarity: int = Field(ge=0, le=10)
+    loop_potential: int = Field(ge=0, le=10)
+
+
+class ClipVerdict(BaseModel):
+    id: int
+    score: float = Field(ge=0, le=10)
+    breakdown: Optional[ScoreBreakdown] = None
+    clip_type: str = "other"
+    hook: str = ""
+    caption: str = ""
+    title_suggestion: str = ""
+    reason: str = ""
+    suggested_trim: TrimSuggestion = TrimSuggestion()
+
+
+class LLMScores(BaseModel):
+    backend: str = "claude-code"
+    model: str = ""
+    preset: str = ""
+    fallback: bool = False
+    verdicts: list[ClipVerdict] = []

@@ -1,0 +1,50 @@
+# AutoClip — Local Clip Intelligence Pipeline
+
+AI system that takes a long video the user owns, finds high-retention moments,
+and produces ready-to-post vertical clips (9:16, subtitled, hooked) for
+TikTok / Reels / Shorts. Runs entirely on the local machine (Apple M4, 16 GB).
+
+## Read these docs before changing anything
+
+| Doc | What it defines |
+|---|---|
+| `docs/01-overview.md` | Product, rights policy, what we do NOT build |
+| `docs/02-architecture.md` | Processes, storage layout, DB schema |
+| `docs/03-pipeline-stages.md` | The 8 worker stages, their inputs/outputs |
+| `docs/04-agentic-reasoning.md` | **The Claude reasoning contract** — how `claude -p` is invoked, prompt structure, JSON contract, fallbacks |
+| `docs/05-schemas.md` | JSON artifact schemas (source of truth for pydantic models) |
+| `docs/06-presets.md` | Scoring rubrics per clip preset (funny/emotional/educational/viral/best10) |
+| `docs/07-build-phases.md` | Phase plan + acceptance criteria; current phase status |
+
+## Layout
+
+- `apps/worker/` — Python 3.12 (uv-managed) pipeline package `autoclip`. Phase 1 = CLI.
+- `apps/api/` — FastAPI (Phase 2).
+- `apps/web/` — Next.js dashboard (Phase 3).
+- Runtime data lives OUTSIDE the repo: `~/AutoClip/` (SQLite DB + video library).
+
+## Commands
+
+```bash
+cd apps/worker
+uv sync                                    # install deps (Python 3.12 pinned)
+uv run autoclip process VIDEO.mp4 --preset funny   # full pipeline
+uv run autoclip process VIDEO.mp4 --no-llm --fast  # smoke test (tiny whisper, signal-only scores)
+uv run pytest                              # tests
+```
+
+## Hard rules
+
+1. **Rights gate is enforced in code, not just UI.** Videos with
+   `rights_status = analysis_only` must never reach the render/export stages.
+2. **Never build watermark/logo removal.** Detection + warning only.
+3. **Stages are idempotent.** Each writes its JSON artifact to the video's
+   library folder and can re-run without redoing earlier stages. Skip a stage
+   if its artifact already exists (unless `--force`).
+4. **LLM calls go through `autoclip/llm/adapter.py` only.** One batched call
+   per video. Never call `claude` directly from a stage. The pipeline must
+   survive LLM failure (fall back to signal-only scores).
+5. **Heavy data on disk, metadata in SQLite.** Never store media or large JSON
+   blobs in the DB.
+6. Python is pinned to **3.12** (3.14 breaks ML wheels). Use `uv run`, never
+   bare `python3`.

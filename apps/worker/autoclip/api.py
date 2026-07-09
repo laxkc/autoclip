@@ -1,0 +1,520 @@
+"""FastAPI app (Phase 2): upload / youtube ingest / jobs / clips / render /
+feedback / media serving. Run with: uv run autoclip-api
+
+Rights enforcement (docs/01): the render endpoint refuses analysis_only
+videos here AND the render stage refuses again in the worker.
+"""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+from typing import Optional
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from sqlalchemy import select
+
+from . import config, db
+from .library import VideoLibrary, make_video_id
+
+app = FastAPI(title="AutoClip API", version="0.1.0")
+
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_methods=["*"], allow_headers=["*"],
+)
+
+UPLOADS_DIR = config.AUTOCLIP_HOME / "uploads"
+
+RIGHTS = {"owned", "permitted", "cc", "analysis_only"}
+
+
+def _video_or_404(s, video_id: str) -> db.Video:
+    video = s.get(db.Video, video_id)
+    if not video:
+        raise HTTPException(404, "video not found")
+    return video
+
+
+def _video_dict(v: db.Video) -> dict:
+    return {c.name: getattr(v, c.name) for c in db.Video.__table__.columns}
+
+
+def _job_dict(j: db.Job) -> dict:
+    return {c.name: getattr(j, c.name) for c in db.Job.__table__.columns}
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"ok": True}
+
+
+@app.post("/videos")
+async def upload_video(
+    file: UploadFile = File(...),
+    rights: str = Form(...),
+    preset: str = Form("auto"),
+    rights_note: str = Form(""),
+    fast: bool = Form(False),
+):
+    if rights not in RIGHTS:
+        raise HTTPException(422, f"rights must be one of {sorted(RIGHTS)}")
+    if preset not in config.PRESETS:
+        raise HTTPException(422, f"unknown preset '{preset}'")
+
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    dest = UPLOADS_DIR / (file.filename or "upload.mp4")
+    with dest.open("wb") as f:
+        shutil.copyfileobj(file.file, f)
+
+    video_id = make_video_id(dest)
+    s = db.session()
+    try:
+        if not s.get(db.Video, video_id):
+            s.add(db.Video(
+                id=video_id, title=dest.stem, source_type="upload",
+                file_path=str(dest), rights_status=rights,
+                rights_note=rights_note,
+            ))
+        job = db.Job(video_id=video_id, kind="process",
+                     params={"preset": preset, "fast": fast})
+        s.add(job)
+        s.commit()
+        return {"video_id": video_id, "job_id": job.id}
+    finally:
+        s.close()
+
+
+class YouTubeIn(BaseModel):
+    url: str
+    claim: str = "analysis_only"  # owned | permitted | analysis_only
+    preset: str = "auto"
+    fast: bool = False
+
+
+@app.post("/videos/youtube")
+def ingest_youtube(body: YouTubeIn):
+    """Rights gate (docs/03 stage 0): metadata first. Creative Commons or a
+    user ownership/permission attestation unlocks full processing; anything
+    else is registered analysis_only (no render/export)."""
+    if body.claim not in {"owned", "permitted", "analysis_only"}:
+        raise HTTPException(422, "claim must be owned|permitted|analysis_only")
+    if body.preset not in config.PRESETS:
+        raise HTTPException(422, f"unknown preset '{body.preset}'")
+
+    from yt_dlp import YoutubeDL
+    try:
+        with YoutubeDL({"quiet": True}) as ydl:
+            info = ydl.extract_info(body.url, download=False)
+    except Exception as e:
+        raise HTTPException(422, f"could not read video metadata: {e}")
+
+    license_str = (info.get("license") or "").lower()
+    if "creative commons" in license_str:
+        rights = "cc"
+        note = f"YouTube license: {info.get('license')}"
+    elif body.claim in {"owned", "permitted"}:
+        rights = body.claim
+        note = f"user attestation ({body.claim}); channel: {info.get('channel')}"
+    else:
+        rights = "analysis_only"
+        note = (f"standard YouTube license, no ownership claim; "
+                f"channel: {info.get('channel')}")
+
+    video_id = f"v_yt_{info['id']}"
+    s = db.session()
+    try:
+        if not s.get(db.Video, video_id):
+            s.add(db.Video(
+                id=video_id, title=info.get("title", ""),
+                source_type="youtube_own" if rights == "owned" else "library",
+                source_url=body.url, rights_status=rights, rights_note=note,
+            ))
+        job = db.Job(video_id=video_id, kind="process",
+                     params={"preset": body.preset, "fast": body.fast,
+                             "url": body.url})
+        s.add(job)
+        s.commit()
+        return {"video_id": video_id, "job_id": job.id,
+                "rights_status": rights, "rights_note": note,
+                "render_allowed": rights != "analysis_only"}
+    finally:
+        s.close()
+
+
+@app.get("/videos")
+def list_videos():
+    """Video list enriched with latest-job status + clip counts (library grid)."""
+    s = db.session()
+    try:
+        rows = s.execute(select(db.Video).order_by(db.Video.created_at.desc())
+                         ).scalars().all()
+        out = []
+        for v in rows:
+            d = _video_dict(v)
+            latest = s.execute(
+                select(db.Job).where(db.Job.video_id == v.id,
+                                     db.Job.kind == "process")
+                .order_by(db.Job.id.desc()).limit(1)).scalar_one_or_none()
+            d["latest_job"] = _job_dict(latest) if latest else None
+            clips = s.query(db.Clip).filter(db.Clip.video_id == v.id).all()
+            d["clip_count"] = len(clips)
+            d["exported_count"] = sum(1 for c in clips if c.render_path)
+            out.append(d)
+        return out
+    finally:
+        s.close()
+
+
+@app.delete("/videos/{video_id}")
+def delete_video(video_id: str):
+    """Remove the video, its jobs/clips/feedback, library folder, upload file."""
+    s = db.session()
+    try:
+        video = _video_or_404(s, video_id)
+        active = s.query(db.Job).filter(
+            db.Job.video_id == video_id,
+            db.Job.status.in_(["queued", "running"])).count()
+        if active:
+            raise HTTPException(
+                409, "a job for this video is still queued/running")
+        clip_ids = [c.id for c in
+                    s.query(db.Clip).filter(db.Clip.video_id == video_id)]
+        if clip_ids:
+            s.query(db.Feedback).filter(
+                db.Feedback.clip_id.in_(clip_ids)).delete()
+        s.query(db.Clip).filter(db.Clip.video_id == video_id).delete()
+        s.query(db.Job).filter(db.Job.video_id == video_id).delete()
+        file_path = video.file_path
+        s.delete(video)
+        s.commit()
+    finally:
+        s.close()
+    lib = VideoLibrary(video_id)
+    if lib.root.exists():
+        shutil.rmtree(lib.root, ignore_errors=True)
+    if file_path and Path(file_path).parent == UPLOADS_DIR:
+        Path(file_path).unlink(missing_ok=True)
+    return {"deleted": video_id}
+
+
+@app.delete("/clips/{clip_id}")
+def delete_clip(clip_id: int):
+    s = db.session()
+    try:
+        clip = s.get(db.Clip, clip_id)
+        if not clip:
+            raise HTTPException(404, "clip not found")
+        render_path = clip.render_path
+        video_id = clip.video_id
+        s.query(db.Feedback).filter(db.Feedback.clip_id == clip_id).delete()
+        s.delete(clip)
+        s.commit()
+    finally:
+        s.close()
+    if render_path:
+        Path(render_path).unlink(missing_ok=True)
+    lib = VideoLibrary(video_id)
+    (lib.frames_dir / f"clip_{clip_id}.jpg").unlink(missing_ok=True)
+    return {"deleted": clip_id}
+
+
+@app.get("/exports")
+def list_exports():
+    """Every rendered clip across all videos — the per-category export view."""
+    s = db.session()
+    try:
+        rows = s.execute(
+            select(db.Clip, db.Video.title)
+            .join(db.Video, db.Clip.video_id == db.Video.id)
+            .where(db.Clip.render_path.is_not(None))
+            .order_by(db.Clip.score.desc())).all()
+        return [{**db.clip_to_dict(c), "video_title": title}
+                for c, title in rows]
+    finally:
+        s.close()
+
+
+@app.get("/exports/zip")
+def exports_zip(category: Optional[str] = None):
+    """Zip of rendered clips, optionally one category — 'download all funny'."""
+    import tempfile
+    import zipfile
+
+    s = db.session()
+    try:
+        q = select(db.Clip).where(db.Clip.render_path.is_not(None))
+        if category:
+            q = q.where(db.Clip.clip_type == category)
+        clips = s.execute(q).scalars().all()
+    finally:
+        s.close()
+    files = [Path(c.render_path) for c in clips
+             if c.render_path and Path(c.render_path).exists()]
+    if not files:
+        raise HTTPException(404, "no rendered clips in this selection")
+    tmp = tempfile.NamedTemporaryFile(
+        suffix=".zip", delete=False, dir=str(config.AUTOCLIP_HOME))
+    with zipfile.ZipFile(tmp.name, "w", zipfile.ZIP_STORED) as zf:
+        for f in files:
+            zf.write(f, arcname=f.name)
+    name = f"autoclip_{category or 'all'}.zip"
+    return FileResponse(tmp.name, media_type="application/zip", filename=name)
+
+
+@app.get("/videos/{video_id}")
+def get_video(video_id: str):
+    s = db.session()
+    try:
+        return _video_dict(_video_or_404(s, video_id))
+    finally:
+        s.close()
+
+
+@app.get("/videos/{video_id}/file")
+def get_video_file(video_id: str):
+    s = db.session()
+    try:
+        video = _video_or_404(s, video_id)
+    finally:
+        s.close()
+    lib = VideoLibrary(video_id)
+    path = lib.source if lib.source.exists() else Path(video.file_path or "")
+    if not path.exists():
+        raise HTTPException(404, "source file not found")
+    return FileResponse(path, media_type="video/mp4")
+
+
+def _extract_frame(source: Path, at_sec: float, dest: Path) -> None:
+    import subprocess
+
+    ffmpeg_bin, _ = config.ffmpeg_paths()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [ffmpeg_bin, "-y", "-v", "error", "-ss", f"{max(0.0, at_sec):.2f}",
+         "-i", str(source), "-frames:v", "1", "-vf", "scale=480:-2",
+         "-q:v", "4", str(dest)],
+        check=True, timeout=60,
+    )
+
+
+@app.get("/videos/{video_id}/thumbnail")
+def video_thumbnail(video_id: str):
+    s = db.session()
+    try:
+        video = _video_or_404(s, video_id)
+    finally:
+        s.close()
+    lib = VideoLibrary(video_id)
+    thumb = lib.frames_dir / "poster.jpg"
+    if not thumb.exists():
+        source = lib.source if lib.source.exists() else Path(video.file_path or "")
+        if not source.exists():
+            raise HTTPException(404, "source not available yet")
+        _extract_frame(source, min(3.0, (video.duration or 6) * 0.25), thumb)
+    return FileResponse(thumb, media_type="image/jpeg")
+
+
+@app.get("/clips/{clip_id}/thumbnail")
+def clip_thumbnail(clip_id: int):
+    s = db.session()
+    try:
+        clip = s.get(db.Clip, clip_id)
+    finally:
+        s.close()
+    if not clip:
+        raise HTTPException(404, "clip not found")
+    lib = VideoLibrary(clip.video_id)
+    thumb = lib.frames_dir / f"clip_{clip_id}.jpg"
+    if not thumb.exists():
+        if not lib.source.exists():
+            raise HTTPException(404, "source not available yet")
+        _extract_frame(lib.source, clip.start_time + 0.5, thumb)
+    return FileResponse(thumb, media_type="image/jpeg")
+
+
+@app.get("/videos/{video_id}/signals")
+def get_signals(video_id: str):
+    """Per-second signal columns for the review heat-map (docs/02)."""
+    lib = VideoLibrary(video_id)
+    if not lib.signals.exists():
+        raise HTTPException(404, "signals not computed yet")
+    return lib.read_json(lib.signals)
+
+
+@app.get("/videos/{video_id}/transcript")
+def get_transcript(video_id: str):
+    """Transcript with word timestamps, used for trim word-snapping."""
+    lib = VideoLibrary(video_id)
+    if not lib.transcript.exists():
+        raise HTTPException(404, "transcript not computed yet")
+    return lib.read_json(lib.transcript)
+
+
+@app.get("/videos/{video_id}/clips")
+def list_clips(video_id: str):
+    s = db.session()
+    try:
+        _video_or_404(s, video_id)
+        rows = s.execute(select(db.Clip).where(db.Clip.video_id == video_id)
+                         .order_by(db.Clip.score.desc())).scalars().all()
+        return [db.clip_to_dict(c) for c in rows]
+    finally:
+        s.close()
+
+
+@app.get("/videos/{video_id}/jobs")
+def list_jobs(video_id: str):
+    s = db.session()
+    try:
+        _video_or_404(s, video_id)
+        rows = s.execute(select(db.Job).where(db.Job.video_id == video_id)
+                         .order_by(db.Job.id.desc())).scalars().all()
+        return [_job_dict(j) for j in rows]
+    finally:
+        s.close()
+
+
+@app.get("/jobs/{job_id}")
+def get_job(job_id: int):
+    s = db.session()
+    try:
+        job = s.get(db.Job, job_id)
+        if not job:
+            raise HTTPException(404, "job not found")
+        return _job_dict(job)
+    finally:
+        s.close()
+
+
+class RenderIn(BaseModel):
+    crop_x_offset: int = 0
+
+
+@app.post("/clips/{clip_id}/render")
+def render_clip_endpoint(clip_id: int, body: Optional[RenderIn] = None):
+    s = db.session()
+    try:
+        clip = s.get(db.Clip, clip_id)
+        if not clip:
+            raise HTTPException(404, "clip not found")
+        video = _video_or_404(s, clip.video_id)
+        if video.rights_status == "analysis_only":
+            raise HTTPException(
+                403, "video is analysis_only — rendering is not permitted")
+        job = db.Job(video_id=video.id, kind="render",
+                     params={"clip_id": clip_id,
+                             "crop_x_offset": (body.crop_x_offset if body else 0)})
+        clip.status = "approved"
+        s.add(job)
+        s.add(db.Feedback(clip_id=clip_id, decision="approved"))
+        s.commit()
+        return {"job_id": job.id}
+    finally:
+        s.close()
+
+
+@app.get("/clips/{clip_id}/file")
+def get_clip_file(clip_id: int):
+    s = db.session()
+    try:
+        clip = s.get(db.Clip, clip_id)
+    finally:
+        s.close()
+    if not clip:
+        raise HTTPException(404, "clip not found")
+    if not clip.render_path or not Path(clip.render_path).exists():
+        raise HTTPException(404, "clip not rendered yet")
+    return FileResponse(clip.render_path, media_type="video/mp4",
+                        filename=Path(clip.render_path).name)
+
+
+class RegenIn(BaseModel):
+    style_note: str = ""
+
+
+@app.post("/clips/{clip_id}/regenerate_hook")
+def regenerate_hook_endpoint(clip_id: int, body: Optional[RegenIn] = None):
+    """Live Claude call (~5-20s) writing a fresh hook for one clip."""
+    from .llm import adapter
+    from .llm.claude_code import ClaudeCodeError
+    from .schemas import Transcript, VideoMeta
+
+    s = db.session()
+    try:
+        clip = s.get(db.Clip, clip_id)
+        if not clip:
+            raise HTTPException(404, "clip not found")
+        lib = VideoLibrary(clip.video_id)
+        meta = VideoMeta.model_validate(lib.read_json(lib.meta))
+        excerpt = ""
+        if lib.transcript.exists():
+            transcript = Transcript.model_validate(lib.read_json(lib.transcript))
+            excerpt = " ".join(
+                seg.text for seg in transcript.segments
+                if seg.end >= clip.start_time and seg.start <= clip.end_time)
+        try:
+            new_hook = adapter.regenerate_hook(
+                meta, clip.clip_type, clip.hook, excerpt,
+                (body.style_note if body else ""))
+        except ClaudeCodeError as e:
+            raise HTTPException(503, f"Claude unavailable: {e}")
+        old = clip.hook
+        clip.hook = new_hook
+        import json as _json
+        s.add(db.Feedback(clip_id=clip_id, decision="edited",
+                          edit_delta=_json.dumps(
+                              {"hook": new_hook, "prev_hook": old,
+                               "source": "regenerate"})))
+        s.commit()
+        return db.clip_to_dict(clip)
+    finally:
+        s.close()
+
+
+class FeedbackIn(BaseModel):
+    decision: str  # approved | rejected | edited
+    edit_delta: dict = {}
+
+
+@app.post("/clips/{clip_id}/feedback")
+def clip_feedback(clip_id: int, body: FeedbackIn):
+    if body.decision not in {"approved", "rejected", "edited"}:
+        raise HTTPException(422, "decision must be approved|rejected|edited")
+    s = db.session()
+    try:
+        clip = s.get(db.Clip, clip_id)
+        if not clip:
+            raise HTTPException(404, "clip not found")
+        if body.decision == "rejected":
+            clip.status = "rejected"
+        elif body.decision == "edited" and body.edit_delta:
+            clip.start_time = float(body.edit_delta.get("start_time", clip.start_time))
+            clip.end_time = float(body.edit_delta.get("end_time", clip.end_time))
+            clip.hook = body.edit_delta.get("hook", clip.hook)
+            clip.caption = body.edit_delta.get("caption", clip.caption)
+        import json as _json
+        s.add(db.Feedback(clip_id=clip_id, decision=body.decision,
+                          edit_delta=_json.dumps(body.edit_delta)))
+        s.commit()
+        return db.clip_to_dict(clip)
+    finally:
+        s.close()
+
+
+def main() -> None:
+    import os
+
+    import uvicorn
+    db.init_db()
+    uvicorn.run(app, host="127.0.0.1",
+                port=int(os.environ.get("AUTOCLIP_API_PORT", "8000")))
+
+
+if __name__ == "__main__":
+    main()

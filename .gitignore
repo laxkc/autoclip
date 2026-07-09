@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+
+# Env / OS
+.env
+.env.*
+.DS_Store
+
+# Runtime data lives in ~/AutoClip, never in the repo
+*.mp4
+*.wav
+*.zip
+yolov8n.pt

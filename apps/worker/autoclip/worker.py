@@ -1,0 +1,197 @@
+"""Worker process: polls the jobs table and executes process/render jobs.
+
+Run with: uv run autoclip-worker
+Single worker by design — one heavy video job at a time on 16 GB (docs/02).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+import traceback
+from datetime import datetime
+from pathlib import Path
+
+from . import config, db
+from .library import VideoLibrary
+from .pipeline import apply_trim, run_analysis, select_clips
+from .schemas import Candidate, ClipVerdict, Signals, Transcript, VideoMeta
+from .stages import render
+from .stages.ingest import RightsError
+
+log = logging.getLogger("autoclip.worker")
+UPLOADS_DIR = config.AUTOCLIP_HOME / "uploads"
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _download_youtube(url: str, video_id: str) -> Path:
+    from yt_dlp import YoutubeDL
+
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    out = UPLOADS_DIR / f"{video_id}.mp4"
+    if out.exists():
+        return out
+    opts = {
+        "format": "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]",
+        "merge_output_format": "mp4",
+        "outtmpl": str(out),
+        "quiet": True,
+    }
+    with YoutubeDL(opts) as ydl:
+        ydl.download([url])
+    return out
+
+
+def _run_process_job(s, job: db.Job) -> None:
+    video = s.get(db.Video, job.video_id)
+    p = job.params or {}
+
+    if p.get("url") and not video.file_path:
+        job.stage = "download"
+        s.commit()
+        video.file_path = str(_download_youtube(p["url"], video.id))
+        s.commit()
+
+    def progress(stage: str, pct: int) -> None:
+        if job.stage == stage and job.progress_pct == pct:
+            return  # avoid a DB commit per whisper segment
+        job.stage = stage
+        job.progress_pct = pct
+        s.commit()
+
+    result = run_analysis(
+        Path(video.file_path), p.get("preset", "best10"),
+        video.rights_status, title=video.title or None, video_id=video.id,
+        fast=p.get("fast", False), no_llm=p.get("no_llm", False),
+        progress=progress,
+    )
+
+    meta = result.meta
+    video.title = meta.title
+    video.duration = meta.duration
+    video.fps = meta.fps
+    video.width = meta.width
+    video.height = meta.height
+    s.commit()
+
+    # replace previous candidates for this video (re-runs stay idempotent)
+    s.query(db.Clip).filter(db.Clip.video_id == video.id,
+                            db.Clip.status == "candidate").delete()
+    # approved/exported/rejected clips survive re-runs — don't re-add the
+    # same moment as a fresh candidate
+    kept = s.query(db.Clip).filter(db.Clip.video_id == video.id).all()
+
+    def overlaps_kept(start: float, end: float) -> bool:
+        return any(start < k.end_time and end > k.start_time for k in kept)
+
+    by_id = {c.id: c for c in result.candidates.candidates}
+    ranked = select_clips(result.verdicts, p.get("preset", "auto"))
+    for v in ranked:
+        c = by_id[v.id]
+        start, end = apply_trim(c, v, meta.duration)
+        if overlaps_kept(start, end):
+            continue
+        s.add(db.Clip(
+            video_id=video.id, candidate_id=c.id,
+            start_time=round(start, 2), end_time=round(end, 2),
+            clip_type=v.clip_type, score=v.score,
+            score_breakdown=v.breakdown.model_dump_json() if v.breakdown else "{}",
+            hook=v.hook, caption=v.caption,
+            title_suggestion=v.title_suggestion, reason=v.reason,
+        ))
+    s.commit()
+
+
+def _run_render_job(s, job: db.Job) -> None:
+    clip = s.get(db.Clip, job.params["clip_id"])
+    video = s.get(db.Video, clip.video_id)
+    if video.rights_status == "analysis_only":
+        raise RightsError(
+            "video is analysis_only — rendering and export are not permitted")
+
+    lib = VideoLibrary(video.id)
+    meta = VideoMeta.model_validate(lib.read_json(lib.meta))
+    transcript = Transcript.model_validate(lib.read_json(lib.transcript))
+
+    # user-set crop wins; otherwise center on the detected subject
+    crop_x = int(job.params.get("crop_x_offset", 0))
+    if crop_x == 0 and lib.signals.exists():
+        signals = Signals.model_validate(lib.read_json(lib.signals))
+        crop_x = render.subject_crop_offset(
+            signals, meta, clip.start_time, clip.end_time)
+    verdict = ClipVerdict(
+        id=clip.candidate_id, score=clip.score, clip_type=clip.clip_type,
+        hook=clip.hook, caption=clip.caption,
+        title_suggestion=clip.title_suggestion, reason=clip.reason,
+    )
+    job.stage = "render"
+    job.progress_pct = 10
+    s.commit()
+
+    path = render.render_clip(
+        lib, meta, transcript, verdict,
+        clip.start_time, clip.end_time, index=clip.id,
+        crop_x_offset=crop_x,
+    )
+    clip.render_path = path
+    clip.status = "exported"
+    clip.render_settings = json.dumps({"crop_x_offset": crop_x})
+    s.commit()
+
+
+HANDLERS = {"process": _run_process_job, "render": _run_render_job}
+
+
+def _recover_orphans() -> None:
+    """Requeue jobs left 'running' by a dead worker. Stages are idempotent
+    and artifact-cached, so a requeued job resumes where it stopped."""
+    s = db.session()
+    try:
+        orphans = s.query(db.Job).filter(db.Job.status == "running").all()
+        for job in orphans:
+            log.warning("requeueing orphaned job %s (was at %s %s%%)",
+                        job.id, job.stage, job.progress_pct)
+            job.status = "queued"
+        s.commit()
+    finally:
+        s.close()
+
+
+def run_forever(poll_interval: float = 2.0) -> None:
+    _recover_orphans()
+    log.info("worker started, polling %s", db.DB_PATH)
+    while True:
+        s = db.session()
+        try:
+            job = db.claim_next_job(s)
+            if job is None:
+                time.sleep(poll_interval)
+                continue
+            log.info("job %s (%s) for video %s", job.id, job.kind, job.video_id)
+            try:
+                HANDLERS[job.kind](s, job)
+                job.status = "done"
+                job.progress_pct = 100
+            except Exception as e:  # job errors must not kill the worker
+                log.error("job %s failed: %s\n%s", job.id, e,
+                          traceback.format_exc())
+                job.status = "failed"
+                job.error = str(e)[:2000]
+            job.finished_at = _now()
+            s.commit()
+        finally:
+            s.close()
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    run_forever()
+
+
+if __name__ == "__main__":
+    main()

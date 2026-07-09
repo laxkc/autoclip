@@ -1,0 +1,12 @@
+import { chromium } from "playwright";
+const b = await chromium.launch();
+const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+const S = "/private/tmp/claude-501/-Users-laxmankc-startup-Content-Creation-Factory/94847f50-21b0-4608-bc21-baa066dae68a/scratchpad";
+await p.goto("http://localhost:3000/videos/v_20260709_cad7ff93");
+await p.waitForSelector("text=Detected clips", { timeout: 30000 });
+await p.waitForTimeout(1500);
+await p.screenshot({ path: S + "/review.png" });
+await p.goto("http://localhost:3000/new");
+await p.waitForTimeout(800);
+await p.screenshot({ path: S + "/new.png" });
+await b.close();

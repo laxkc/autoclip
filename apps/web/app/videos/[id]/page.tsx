@@ -1,0 +1,221 @@
+"use client";
+
+import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, Clip, Job, Signals, Transcript, Video } from "@/lib/api";
+import { cat } from "@/lib/categories";
+import ClipCard from "@/components/ClipCard";
+import Heatmap from "@/components/Heatmap";
+import RightsBadge from "@/components/RightsBadge";
+
+// categories ordered by their best clip's score, clips sorted inside each
+function groupByCategory(clips: Clip[]): [string, Clip[]][] {
+  const groups = new Map<string, Clip[]>();
+  for (const c of [...clips].sort((a, b) => b.score - a.score)) {
+    const g = groups.get(c.clip_type) ?? [];
+    g.push(c);
+    groups.set(c.clip_type, g);
+  }
+  return [...groups.entries()];
+}
+
+const STAGES = [
+  "download",
+  "ingest",
+  "audio",
+  "transcribe",
+  "scenes",
+  "signals",
+  "candidates",
+  "scoring",
+];
+
+export default function VideoPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = use(params);
+  const [video, setVideo] = useState<Video | null>(null);
+  const [processJob, setProcessJob] = useState<Job | null>(null);
+  const [clips, setClips] = useState<Clip[]>([]);
+  const [signals, setSignals] = useState<Signals | null>(null);
+  const [transcript, setTranscript] = useState<Transcript | null>(null);
+  const [error, setError] = useState("");
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const wordTimes = useMemo(() => {
+    if (!transcript) return [];
+    const times: number[] = [];
+    for (const seg of transcript.segments)
+      for (const w of seg.words) times.push(w.start, w.end);
+    return times.sort((a, b) => a - b);
+  }, [transcript]);
+
+  const refresh = useCallback(async () => {
+    try {
+      const [v, jobs] = await Promise.all([api.video(id), api.jobs(id)]);
+      setVideo(v);
+      const proc = jobs.find((j) => j.kind === "process") ?? null;
+      setProcessJob(proc);
+      if (proc?.status === "done") {
+        setClips(await api.clips(id));
+        api
+          .signals(id)
+          .then(setSignals)
+          .catch(() => {});
+        api
+          .transcript(id)
+          .then(setTranscript)
+          .catch(() => {});
+        if (timer.current) {
+          clearInterval(timer.current);
+          timer.current = null;
+        }
+      }
+    } catch (e) {
+      setError(String(e));
+      if (timer.current) clearInterval(timer.current);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    refresh();
+    timer.current = setInterval(refresh, 2500);
+    return () => {
+      if (timer.current) clearInterval(timer.current);
+    };
+  }, [refresh]);
+
+  if (error) return <p className="text-red-400">{error}</p>;
+  if (!video) return <p className="text-neutral-400">Loading…</p>;
+
+  const processing =
+    processJob && ["queued", "running"].includes(processJob.status);
+  const failed = processJob?.status === "failed";
+  const renderAllowed = video.rights_status !== "analysis_only";
+
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-semibold">{video.title || video.id}</h1>
+        <RightsBadge status={video.rights_status} />
+      </div>
+      {video.rights_note && (
+        <p className="mb-6 text-sm text-neutral-500">{video.rights_note}</p>
+      )}
+
+      {processing && processJob && (
+        <div className="rounded-lg border border-neutral-800 bg-neutral-900/40 p-6">
+          <div className="mb-3 flex justify-between text-sm">
+            <span className="text-neutral-300">
+              Processing — {processJob.stage || "starting"}…
+            </span>
+            <span className="text-neutral-500">
+              {processJob.progress_pct}%
+            </span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-neutral-800">
+            <div
+              className="h-full rounded-full bg-amber-500 transition-all"
+              style={{ width: `${Math.max(3, processJob.progress_pct)}%` }}
+            />
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2 text-xs">
+            {STAGES.map((s) => {
+              const idx = STAGES.indexOf(processJob.stage);
+              const here = STAGES.indexOf(s);
+              return (
+                <span
+                  key={s}
+                  className={`rounded-full px-2 py-1 ${
+                    here < idx
+                      ? "bg-emerald-900/50 text-emerald-300"
+                      : here === idx
+                        ? "bg-amber-900/50 text-amber-300"
+                        : "bg-neutral-900 text-neutral-600"
+                  }`}
+                >
+                  {s}
+                </span>
+              );
+            })}
+          </div>
+          <p className="mt-4 text-xs text-neutral-500">
+            {processJob.status === "queued"
+              ? "Waiting for the worker — another video is processing ahead of this one."
+              : "Transcription dominates processing time — expect roughly ⅓–½ of the video's length in total. Progress updates live during transcription. You can leave this page and come back."}
+          </p>
+        </div>
+      )}
+
+      {failed && (
+        <div className="rounded-lg border border-red-900 bg-red-950/40 p-6 text-sm text-red-300">
+          Processing failed: {processJob?.error}
+        </div>
+      )}
+
+      {!processing && !failed && processJob && (
+        <>
+          {signals && video.duration ? (
+            <div className="mb-8">
+              <h2 className="mb-2 text-sm font-medium text-neutral-400">
+                Interest timeline (motion + audio) with selected moments
+              </h2>
+              <Heatmap
+                signals={signals}
+                clips={clips}
+                duration={video.duration}
+              />
+            </div>
+          ) : null}
+
+          <h2 className="mb-4 text-lg font-semibold">
+            Detected clips{" "}
+            <span className="text-sm font-normal text-neutral-500">
+              ({clips.length})
+            </span>
+          </h2>
+          {clips.length === 0 ? (
+            <p className="text-neutral-400">
+              No clips detected for this video.
+            </p>
+          ) : (
+            <div className="space-y-8">
+              {groupByCategory(clips).map(([type, group]) => (
+                <section key={type}>
+                  <h3 className="mb-3 flex items-center gap-2 text-sm font-medium">
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 text-xs ${cat(type).chip}`}
+                    >
+                      {cat(type).label}
+                    </span>
+                    <span className="text-neutral-500">
+                      {group.length} clip{group.length === 1 ? "" : "s"}
+                    </span>
+                  </h3>
+                  <div className="space-y-4">
+                    {group.map((c) => (
+                      <ClipCard
+                        key={c.id}
+                        clip={c}
+                        renderAllowed={renderAllowed}
+                        onChanged={refresh}
+                        wordTimes={wordTimes}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {!processJob && (
+        <p className="text-neutral-400">
+          No processing job found for this video.
+        </p>
+      )}
+    </div>
+  );
+}
