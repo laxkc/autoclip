@@ -9,7 +9,6 @@ export default function NewVideoPage() {
   const [tab, setTab] = useState<"upload" | "youtube">("upload");
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
-  const [myChannel, setMyChannel] = useState(false);
   const [notMine, setNotMine] = useState(false);
   const [focusHint, setFocusHint] = useState("");
   const [busy, setBusy] = useState(false);
@@ -33,14 +32,16 @@ export default function NewVideoPage() {
         router.push(`/videos/${res.video_id}`);
       } else {
         if (!url.trim()) throw new Error("Paste a YouTube link first.");
+        // license is auto-checked server-side: Creative Commons gets full
+        // access, anything else runs as analysis-only
         const res = await api.youtube({
           url: url.trim(),
-          claim: myChannel ? "owned" : "analysis_only",
+          claim: "analysis_only",
           focus_hint: focusHint,
         });
         if (!res.render_allowed) {
           setNotice(
-            "Not your video and not Creative Commons — running as analysis-only: you'll get the full moment report, but no clips can be rendered or exported.",
+            "Standard-license video — running as analysis-only: full moment report, no rendered exports. To make clips from your own footage, use Upload.",
           );
           setTimeout(() => router.push(`/videos/${res.video_id}`), 3000);
         } else {
@@ -115,19 +116,8 @@ export default function NewVideoPage() {
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://youtube.com/watch?v=…"
-            className="mb-2 w-full rounded-md border border-neutral-700 bg-neutral-900 px-4 py-3 text-sm outline-none focus:border-amber-500"
+            className="mb-6 w-full rounded-md border border-neutral-700 bg-neutral-900 px-4 py-3 text-sm outline-none focus:border-amber-500"
           />
-          <label className="mb-6 flex items-center gap-2 text-sm text-neutral-300">
-            <input
-              type="checkbox"
-              checked={myChannel}
-              onChange={(e) => setMyChannel(e.target.checked)}
-            />
-            This is my channel / I have rights to this video
-            <span className="text-xs text-neutral-500">
-              (otherwise: analysis-only unless it&apos;s Creative Commons)
-            </span>
-          </label>
         </>
       )}
 
