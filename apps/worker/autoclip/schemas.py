@@ -74,6 +74,30 @@ class CandidateList(BaseModel):
     candidates: list[Candidate] = []
 
 
+class ClipCategory(BaseModel):
+    """A content line invented by the profiling pass for THIS video (docs/08)."""
+
+    slug: str
+    label: str
+    description: str = ""
+    engagement: str = ""
+
+    @field_validator("slug", mode="before")
+    @classmethod
+    def _slugify(cls, v: object) -> str:
+        import re
+        return re.sub(r"[^a-z0-9]+", "-", str(v).lower()).strip("-") or "clip"
+
+
+class VideoProfile(BaseModel):
+    video_kind: str = "video"
+    audience: str = ""
+    tone: str = ""
+    summary: str = ""
+    categories: list[ClipCategory] = []
+    signal_emphasis: dict[str, float] = {}
+
+
 class TrimSuggestion(BaseModel):
     """Offsets outside ±5s are clamped, not rejected (docs/04) — an
     over-eager trim from Claude must not cost a clip its verdict."""
@@ -103,7 +127,8 @@ class ClipVerdict(BaseModel):
     id: int
     score: float = Field(ge=0, le=10)
     breakdown: Optional[ScoreBreakdown] = None
-    clip_type: str = "other"
+    clip_type: str = "other"     # category slug (dynamic in auto mode)
+    clip_label: str = ""         # human label from the video profile
     hook: str = ""
     caption: str = ""
     title_suggestion: str = ""

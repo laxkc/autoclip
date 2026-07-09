@@ -15,13 +15,13 @@ from . import config
 from .library import VideoLibrary, make_video_id
 from .llm import adapter
 from .schemas import (Candidate, CandidateList, ClipVerdict, Transcript,
-                      VideoMeta)
+                      VideoMeta, VideoProfile)
 from .stages import audio, candidates, ingest, scenes, signals, transcribe
 
 # cumulative progress estimate after each stage (transcription dominates)
 STAGE_PCT = {
     "ingest": 5, "audio": 12, "transcribe": 62, "scenes": 77,
-    "signals": 88, "candidates": 90, "scoring": 100,
+    "signals": 85, "profile": 89, "candidates": 90, "scoring": 100,
 }
 
 ProgressFn = Callable[[str, int], None]
@@ -35,6 +35,60 @@ class AnalysisResult:
     candidates: CandidateList
     verdicts: list[ClipVerdict]
     llm_fallback: bool
+    profile: "VideoProfile | None" = None
+
+
+def _transcript_sample(transcript: Transcript, max_chars: int = 3000) -> str:
+    """Evenly spaced excerpts across the whole video, timestamped."""
+    segs = transcript.segments
+    if not segs:
+        return ""
+    step = max(1, len(segs) // 30)
+    parts = []
+    total = 0
+    for seg in segs[::step]:
+        line = f"[{int(seg.start) // 60}:{int(seg.start) % 60:02d}] {seg.text}"
+        total += len(line)
+        if total > max_chars:
+            break
+        parts.append(line)
+    return "\n".join(parts)
+
+
+def _signal_stats(signals, scenes_count: int) -> str:
+    import numpy as np
+
+    cols = signals.columns
+
+    def mean(name: str) -> float:
+        col = cols.get(name)
+        return float(np.mean(col)) if col else 0.0
+
+    speech = 1.0 - mean("silence")
+    subj = float(np.mean([1 if v > 0 else 0 for v in
+                          cols.get("subject_presence", [0])]))
+    return (f"speech in {speech:.0%} of seconds, "
+            f"avg motion {mean('motion'):.2f}, "
+            f"audio spikes {mean('audio_spike'):.2f}, "
+            f"{scenes_count} scene cuts, "
+            f"animals/people visible in {subj:.0%} of sampled frames")
+
+
+def _profile_preset(profile: "VideoProfile") -> config.Preset:
+    """Candidate-generation weights from the profile's signal emphasis,
+    blended with the balanced auto weights as a floor (docs/08)."""
+    base = dict(config.PRESETS["auto"].weights)
+    emphasis = profile.signal_emphasis or {}
+    weights = {}
+    for name, w in base.items():
+        if name == "silence":
+            weights[name] = w  # silence stays a penalty
+            continue
+        e = emphasis.get(name)
+        weights[name] = round(0.5 * w + 0.5 * max(0.0, min(1.0, e)) * 0.4, 3) \
+            if e is not None else w
+    return config.Preset("auto", weights, pool=config.PRESETS["auto"].pool,
+                         top_n=config.PRESETS["auto"].top_n)
 
 
 def select_clips(verdicts: list[ClipVerdict], preset_name: str) -> list[ClipVerdict]:
@@ -68,6 +122,7 @@ def apply_trim(c: Candidate, v: ClipVerdict, duration: float) -> tuple[float, fl
 def run_analysis(source: Path, preset_name: str, rights: str,
                  title: Optional[str] = None, video_id: Optional[str] = None,
                  fast: bool = False, no_llm: bool = False, force: bool = False,
+                 focus_hint: str = "",
                  progress: Optional[ProgressFn] = None) -> AnalysisResult:
     # report the stage that is STARTING (at the previous stage's cumulative
     # pct) so long stages — transcription above all — read as in-progress,
@@ -100,7 +155,17 @@ def run_analysis(source: Path, preset_name: str, rights: str,
     report("signals", STAGE_PCT["scenes"])
     sig = signals.run(lib, meta, transcript, scene_list, force=force)
 
-    report("candidates", STAGE_PCT["signals"])
+    # pass 1 (docs/08): understand the video, invent its categories
+    profile = None
+    if preset_name == "auto" and not no_llm:
+        report("profile", STAGE_PCT["signals"])
+        profile = adapter.profile_video(
+            lib, meta, _transcript_sample(transcript),
+            _signal_stats(sig, len(scene_list.scenes)),
+            focus_hint=focus_hint, force=force)
+        preset = _profile_preset(profile)
+
+    report("candidates", STAGE_PCT["profile"])
     cand_list = candidates.run(lib, sig, scene_list, transcript,
                                preset, meta.duration, force=force)
 
@@ -113,10 +178,18 @@ def run_analysis(source: Path, preset_name: str, rights: str,
         fallback = True
     else:
         scores = adapter.score_candidates(lib, meta, cand_list.candidates,
-                                          preset_name, force=force)
+                                          preset_name, profile=profile,
+                                          force=force)
         verdicts, fallback = scores.verdicts, scores.fallback
     report("scoring", STAGE_PCT["scoring"])
 
+    # backfill labels for verdicts that named a known category slug
+    if profile:
+        labels = {c.slug: c.label for c in profile.categories}
+        for v in verdicts:
+            if not v.clip_label:
+                v.clip_label = labels.get(v.clip_type, "")
+
     return AnalysisResult(lib=lib, meta=meta, transcript=transcript,
                           candidates=cand_list, verdicts=verdicts,
-                          llm_fallback=fallback)
+                          llm_fallback=fallback, profile=profile)

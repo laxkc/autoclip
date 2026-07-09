@@ -1,10 +1,67 @@
-"""Scoring prompt construction. Rubric text per preset mirrors docs/06."""
+"""Prompt construction: video profiling (docs/08) + candidate scoring.
+
+Legacy preset rubrics (docs/06) remain for the CLI preset path; the default
+auto path scores against categories the profiling pass invented.
+"""
 
 from __future__ import annotations
 
 import json
+from typing import Optional
 
-from ...schemas import Candidate, VideoMeta
+from ...schemas import Candidate, VideoMeta, VideoProfile
+
+PROFILE_EXAMPLE = {
+    "video_kind": "podcast interview",
+    "audience": "startup founders and tech workers",
+    "tone": "casual, opinionated, occasionally heated",
+    "summary": "Two hosts debate AI hiring with personal war stories.",
+    "categories": [
+        {
+            "slug": "hot-takes",
+            "label": "Hot takes",
+            "description": "a contrarian claim stated confidently in one breath",
+            "engagement": "viewers comment to agree or fight — high shares",
+        },
+        {
+            "slug": "war-stories",
+            "label": "War stories",
+            "description": "a personal anecdote with a twist or painful lesson",
+            "engagement": "story arcs hold retention to the end",
+        },
+    ],
+    "signal_emphasis": {"speech_density": 0.9, "audio_spike": 0.5, "motion": 0.2},
+}
+
+
+def build_profile_prompt(meta: VideoMeta, transcript_sample: str,
+                         signal_stats: str, focus_hint: str = "") -> str:
+    return f"""You are a short-form content strategist. Study this video's context, then invent the clip categories that would perform best from it on TikTok/Reels/Shorts.
+
+VIDEO
+title: {meta.title}
+duration: {meta.duration:.0f}s
+signal character: {signal_stats}
+
+TRANSCRIPT SAMPLE (evenly spaced excerpts; may be empty for no-speech videos)
+{transcript_sample or "(no speech)"}
+
+{f"EDITOR'S FOCUS HINT: {focus_hint}" if focus_hint else ""}
+
+TASK
+1. Identify what kind of video this is, who watches it, and its tone.
+2. Invent 3-6 clip categories FOR THIS VIDEO. Think like a viewer scrolling:
+   what would make them stop, watch to the end, share, or comment? Each
+   category is a distinct content line the editor can post repeatedly.
+   Category labels must be short, concrete, and enticing — not generic
+   taxonomy. Only include categories this video can actually supply.
+3. Rate which detection signals matter for finding these moments
+   (0.0-1.0 each): motion, audio_spike, audio_energy, speech_density,
+   scene_change, subject_presence.
+
+OUTPUT
+Respond with ONLY a JSON object (no prose, no markdown fence) shaped exactly like:
+{json.dumps(PROFILE_EXAMPLE, indent=2)}"""
 
 RUBRICS: dict[str, str] = {
     "funny": (
@@ -69,7 +126,8 @@ OUTPUT_EXAMPLE = {
     "score": 8.2,
     "breakdown": {"hook": 8, "action": 9, "emotion": 7, "clarity": 8,
                   "loop_potential": 8},
-    "clip_type": "funny_animal_reaction",
+    "clip_type": "category-slug-here",
+    "clip_label": "Category Label Here",
     "hook": "This dog's reaction is too funny",
     "caption": "one-sentence platform caption",
     "title_suggestion": "short title",
@@ -82,8 +140,33 @@ def _fmt(sec: float) -> str:
     return f"{int(sec) // 60:02d}:{int(sec) % 60:02d}"
 
 
+def _rubric_block(preset: str, profile: Optional[VideoProfile]) -> tuple[str, str]:
+    """(rubric text, allowed clip_type instruction) — dynamic when a profile
+    exists (docs/08), legacy preset rubric otherwise (docs/06)."""
+    if profile and profile.categories:
+        lines = [
+            f"VIDEO UNDERSTANDING\nkind: {profile.video_kind} | "
+            f"audience: {profile.audience} | tone: {profile.tone}\n"
+            f"{profile.summary}\n",
+            "CATEGORIES FOR THIS VIDEO (invented for its audience — assign "
+            "each candidate the single category it genuinely fits best; do "
+            "not force diversity, do not collapse everything into one):",
+        ]
+        for c in profile.categories:
+            lines.append(f"- {c.slug} ({c.label}): {c.description}. "
+                         f"Why it engages: {c.engagement}")
+        slugs = ", ".join(c.slug for c in profile.categories)
+        return "\n".join(lines), (
+            f"clip_type must be one of these category slugs: {slugs} — "
+            f"or 'other' only as a last resort. Also set clip_label to the "
+            f"category's label.")
+    return (f"SCORING RUBRIC (preset: {preset})\n{RUBRICS[preset]}\n{ANIMAL_VOCAB}",
+            f"clip_type must be one of: {CLIP_TYPES}.")
+
+
 def build_scoring_prompt(meta: VideoMeta, candidates: list[Candidate],
-                         preset: str) -> str:
+                         preset: str,
+                         profile: Optional[VideoProfile] = None) -> str:
     blocks = []
     for c in candidates:
         excerpt = c.transcript_excerpt or "(no speech in this window)"
@@ -95,6 +178,7 @@ def build_scoring_prompt(meta: VideoMeta, candidates: list[Candidate],
             f"scene-aligned: {'yes' if c.scene_aligned else 'no'}"
         )
     candidate_text = "\n\n".join(blocks)
+    rubric, type_instruction = _rubric_block(preset, profile)
 
     return f"""You are an expert short-form video editor. You pick the best moments from long videos to become TikTok/Reels/Shorts clips. You only see text descriptions of candidate windows, never the video itself.
 
@@ -102,17 +186,14 @@ VIDEO CONTEXT
 title: {meta.title}
 duration: {meta.duration:.0f}s
 has speech transcript: {"yes" if candidates and any(c.transcript_excerpt for c in candidates) else "no"}
-niche: animal content
 
-SCORING RUBRIC (preset: {preset})
-{RUBRICS[preset]}
-{ANIMAL_VOCAB}
+{rubric}
 
 CANDIDATES
 {candidate_text}
 
 TASK
-Score every candidate (all ids exactly once). For each, write a scroll-stopping hook (max 9 words), a one-sentence caption, a short title, and a one-sentence reason. clip_type must be one of: {CLIP_TYPES}. suggested_trim offsets are seconds to shift the window edges (each within -5.0 to +5.0; negative start_offset starts earlier).
+Score every candidate (all ids exactly once) against its assigned category's own bar. For each, write a scroll-stopping hook (max 9 words), a one-sentence caption, a short title, and a one-sentence reason. {type_instruction} suggested_trim offsets are seconds to shift the window edges (each within -5.0 to +5.0; negative start_offset starts earlier).
 
 OUTPUT
 Respond with ONLY a JSON array (no prose, no markdown fence). Each element has exactly this shape:

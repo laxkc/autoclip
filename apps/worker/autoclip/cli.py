@@ -33,6 +33,7 @@ def process(
     fast: bool = typer.Option(False, help="Whisper tiny instead of medium (smoke tests)"),
     no_llm: bool = typer.Option(False, "--no-llm", help="Skip Claude, signal-only scores"),
     no_render: bool = typer.Option(False, "--no-render", help="Stop after scoring"),
+    focus: str = typer.Option("", help="Optional focus hint for the profiling pass"),
     force: bool = typer.Option(False, help="Re-run all stages, ignore cached artifacts"),
 ):
     """Run the full pipeline: ingest -> transcribe -> scenes -> signals ->
@@ -47,7 +48,7 @@ def process(
         status.update(f"[{pct:3d}%] {stage}…")
 
     result = run_analysis(video, preset, rights, fast=fast, no_llm=no_llm,
-                          force=force, progress=progress)
+                          force=force, focus_hint=focus, progress=progress)
     status.stop()
 
     meta = result.meta

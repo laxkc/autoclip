@@ -61,6 +61,7 @@ async def upload_video(
     preset: str = Form("auto"),
     rights_note: str = Form(""),
     fast: bool = Form(False),
+    focus_hint: str = Form(""),
 ):
     if rights not in RIGHTS:
         raise HTTPException(422, f"rights must be one of {sorted(RIGHTS)}")
@@ -82,7 +83,8 @@ async def upload_video(
                 rights_note=rights_note,
             ))
         job = db.Job(video_id=video_id, kind="process",
-                     params={"preset": preset, "fast": fast})
+                     params={"preset": preset, "fast": fast,
+                             "focus_hint": focus_hint})
         s.add(job)
         s.commit()
         return {"video_id": video_id, "job_id": job.id}
@@ -95,6 +97,7 @@ class YouTubeIn(BaseModel):
     claim: str = "analysis_only"  # owned | permitted | analysis_only
     preset: str = "auto"
     fast: bool = False
+    focus_hint: str = ""
 
 
 @app.post("/videos/youtube")
@@ -137,7 +140,7 @@ def ingest_youtube(body: YouTubeIn):
             ))
         job = db.Job(video_id=video_id, kind="process",
                      params={"preset": body.preset, "fast": body.fast,
-                             "url": body.url})
+                             "url": body.url, "focus_hint": body.focus_hint})
         s.add(job)
         s.commit()
         return {"video_id": video_id, "job_id": job.id,
@@ -240,9 +243,16 @@ def list_exports():
         s.close()
 
 
+def _label_of(clip: db.Clip) -> str:
+    if clip.category_label:
+        return clip.category_label
+    return clip.clip_type.replace("-", " ").replace("_", " ").title()
+
+
 @app.get("/exports/zip")
-def exports_zip(category: Optional[str] = None):
-    """Zip of rendered clips, optionally one category — 'download all funny'."""
+def exports_zip(category: Optional[str] = None, label: Optional[str] = None):
+    """Zip of rendered clips — filter by category slug or display label
+    ('download all Funny fails')."""
     import tempfile
     import zipfile
 
@@ -252,6 +262,8 @@ def exports_zip(category: Optional[str] = None):
         if category:
             q = q.where(db.Clip.clip_type == category)
         clips = s.execute(q).scalars().all()
+        if label:
+            clips = [c for c in clips if _label_of(c) == label]
     finally:
         s.close()
     files = [Path(c.render_path) for c in clips
@@ -336,6 +348,15 @@ def clip_thumbnail(clip_id: int):
             raise HTTPException(404, "source not available yet")
         _extract_frame(lib.source, clip.start_time + 0.5, thumb)
     return FileResponse(thumb, media_type="image/jpeg")
+
+
+@app.get("/videos/{video_id}/profile")
+def get_profile(video_id: str):
+    """The AI's understanding of the video + its invented categories."""
+    lib = VideoLibrary(video_id)
+    if not lib.video_profile.exists():
+        raise HTTPException(404, "profile not computed yet")
+    return lib.read_json(lib.video_profile)
 
 
 @app.get("/videos/{video_id}/signals")

@@ -53,6 +53,8 @@ class VideoLibrary:
     def candidates(self) -> Path: return self.root / "candidates.json"
     @property
     def llm_scores(self) -> Path: return self.root / "llm_scores.json"
+    @property
+    def video_profile(self) -> Path: return self.root / "video_profile.json"
 
     def write_model(self, path: Path, model: BaseModel) -> None:
         path.write_text(model.model_dump_json(indent=2))

@@ -51,7 +51,8 @@ EXCERPT_CONTEXT_SEC = 10.0
 CLAUDE_BINARY = os.environ.get("AUTOCLIP_CLAUDE_BINARY", "claude")
 CLAUDE_MODEL = os.environ.get("AUTOCLIP_CLAUDE_MODEL", "sonnet")
 CLAUDE_TIMEOUT_SEC = 180
-CLAUDE_MAX_RETRIES = 1
+CLAUDE_MAX_RETRIES = 2
+CLAUDE_RETRY_BACKOFF_SEC = 15  # transient failures (rate pressure) need air
 
 # --- render (docs/03 stage 8) ---
 RENDER_WIDTH = 1080

@@ -40,6 +40,7 @@ export type Clip = {
   start_time: number;
   end_time: number;
   clip_type: string;
+  category_label: string;
   score: number;
   score_breakdown: Record<string, number>;
   hook: string;
@@ -53,6 +54,20 @@ export type Clip = {
 export type Signals = {
   seconds: number;
   columns: Record<string, number[]>;
+};
+
+export type VideoProfile = {
+  video_kind: string;
+  audience: string;
+  tone: string;
+  summary: string;
+  categories: {
+    slug: string;
+    label: string;
+    description: string;
+    engagement: string;
+  }[];
+  signal_emphasis: Record<string, number>;
 };
 
 export type Transcript = {
@@ -90,6 +105,8 @@ export const api = {
     fetch(`/api/videos/${videoId}/signals`).then((r) => j<Signals>(r)),
   transcript: (videoId: string) =>
     fetch(`/api/videos/${videoId}/transcript`).then((r) => j<Transcript>(r)),
+  profile: (videoId: string) =>
+    fetch(`/api/videos/${videoId}/profile`).then((r) => j<VideoProfile>(r)),
   deleteVideo: (videoId: string) =>
     fetch(`/api/videos/${videoId}`, { method: "DELETE" }).then((r) =>
       j<{ deleted: string }>(r),
@@ -110,7 +127,12 @@ export const api = {
     fetch(`${DIRECT_API}/videos`, { method: "POST", body: form }).then((r) =>
       j<{ video_id: string; job_id: number }>(r),
     ),
-  youtube: (body: { url: string; claim: string; preset: string }) =>
+  youtube: (body: {
+    url: string;
+    claim: string;
+    preset?: string;
+    focus_hint?: string;
+  }) =>
     fetch("/api/videos/youtube", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

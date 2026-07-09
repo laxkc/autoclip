@@ -146,7 +146,7 @@ export default function ClipCard({
   };
 
   const rejected = clip.status === "rejected";
-  const c = cat(clip.clip_type);
+  const c = cat(clip.clip_type, clip.category_label);
   const breakdown = Object.entries(clip.score_breakdown ?? {});
 
   return (

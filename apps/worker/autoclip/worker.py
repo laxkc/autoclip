@@ -64,9 +64,10 @@ def _run_process_job(s, job: db.Job) -> None:
         s.commit()
 
     result = run_analysis(
-        Path(video.file_path), p.get("preset", "best10"),
+        Path(video.file_path), p.get("preset", "auto"),
         video.rights_status, title=video.title or None, video_id=video.id,
         fast=p.get("fast", False), no_llm=p.get("no_llm", False),
+        focus_hint=p.get("focus_hint", ""),
         progress=progress,
     )
 
@@ -98,7 +99,8 @@ def _run_process_job(s, job: db.Job) -> None:
         s.add(db.Clip(
             video_id=video.id, candidate_id=c.id,
             start_time=round(start, 2), end_time=round(end, 2),
-            clip_type=v.clip_type, score=v.score,
+            clip_type=v.clip_type, category_label=v.clip_label,
+            score=v.score,
             score_breakdown=v.breakdown.model_dump_json() if v.breakdown else "{}",
             hook=v.hook, caption=v.caption,
             title_suggestion=v.title_suggestion, reason=v.reason,

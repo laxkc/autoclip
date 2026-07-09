@@ -67,6 +67,7 @@ class Clip(Base):
     start_time: Mapped[float] = mapped_column(Float)
     end_time: Mapped[float] = mapped_column(Float)
     clip_type: Mapped[str] = mapped_column(String, default="other")
+    category_label: Mapped[str] = mapped_column(String, default="")
     score: Mapped[float] = mapped_column(Float, default=0.0)
     score_breakdown: Mapped[str] = mapped_column(Text, default="{}")
     hook: Mapped[str] = mapped_column(Text, default="")
@@ -96,8 +97,21 @@ def init_db():
             connect_args={"check_same_thread": False, "timeout": 30},
         )
         Base.metadata.create_all(_engine)
+        _migrate(_engine)
         _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False)
     return _SessionLocal
+
+
+def _migrate(engine) -> None:
+    """Additive column migrations for pre-existing SQLite files —
+    create_all() never alters existing tables."""
+    from sqlalchemy import text
+    with engine.begin() as conn:
+        cols = {row[1] for row in
+                conn.execute(text("PRAGMA table_info(clips)"))}
+        if "category_label" not in cols:
+            conn.execute(text(
+                "ALTER TABLE clips ADD COLUMN category_label TEXT DEFAULT ''"))
 
 
 def session() -> Session:
@@ -121,7 +135,8 @@ def clip_to_dict(c: Clip) -> dict:
     return {
         "id": c.id, "video_id": c.video_id, "candidate_id": c.candidate_id,
         "start_time": c.start_time, "end_time": c.end_time,
-        "clip_type": c.clip_type, "score": c.score,
+        "clip_type": c.clip_type, "category_label": c.category_label,
+        "score": c.score,
         "score_breakdown": json.loads(c.score_breakdown or "{}"),
         "hook": c.hook, "caption": c.caption,
         "title_suggestion": c.title_suggestion, "reason": c.reason,

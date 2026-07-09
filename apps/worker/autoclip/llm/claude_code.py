@@ -38,8 +38,16 @@ def ask(prompt: str) -> str:
             f"claude timed out after {config.CLAUDE_TIMEOUT_SEC}s") from e
 
     if proc.returncode != 0:
+        # error detail often arrives in the stdout JSON envelope, not stderr
+        detail = proc.stderr.strip()
+        if not detail and proc.stdout.strip():
+            try:
+                env = json.loads(proc.stdout)
+                detail = str(env.get("result") or env.get("error") or "")[:500]
+            except json.JSONDecodeError:
+                detail = proc.stdout.strip()[:500]
         raise ClaudeCodeError(
-            f"claude exited {proc.returncode}: {proc.stderr.strip()[:500]}")
+            f"claude exited {proc.returncode}: {detail}")
 
     try:
         envelope = json.loads(proc.stdout)

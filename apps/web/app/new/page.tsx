@@ -4,15 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 
-const PRESETS = [
-  { id: "auto", label: "Auto — AI decides", hint: "best clips in every category" },
-  { id: "funny", label: "Funny", hint: "surprise, reactions, sound spikes" },
-  { id: "emotional", label: "Emotional", hint: "story arcs, rescue moments" },
-  { id: "educational", label: "Educational", hint: "complete explanations" },
-  { id: "viral", label: "Viral short", hint: "first 3s, payoff, loop" },
-  { id: "best10", label: "Best 10", hint: "one balanced ranking" },
-];
-
 export default function NewVideoPage() {
   const router = useRouter();
   const [tab, setTab] = useState<"upload" | "youtube">("upload");
@@ -20,7 +11,7 @@ export default function NewVideoPage() {
   const [url, setUrl] = useState("");
   const [myChannel, setMyChannel] = useState(false);
   const [notMine, setNotMine] = useState(false);
-  const [preset, setPreset] = useState("auto");
+  const [focusHint, setFocusHint] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -37,7 +28,7 @@ export default function NewVideoPage() {
         // uploading your own file is the default case; the footnote
         // checkbox flips it to analysis-only (no render/export)
         form.append("rights", notMine ? "analysis_only" : "owned");
-        form.append("preset", preset);
+        form.append("focus_hint", focusHint);
         const res = await api.upload(form);
         router.push(`/videos/${res.video_id}`);
       } else {
@@ -45,7 +36,7 @@ export default function NewVideoPage() {
         const res = await api.youtube({
           url: url.trim(),
           claim: myChannel ? "owned" : "analysis_only",
-          preset,
+          focus_hint: focusHint,
         });
         if (!res.render_allowed) {
           setNotice(
@@ -140,30 +131,21 @@ export default function NewVideoPage() {
         </>
       )}
 
-      <details className="mb-8 rounded-lg border border-neutral-800">
-        <summary className="cursor-pointer px-4 py-3 text-sm text-neutral-400 hover:text-neutral-200">
-          Advanced — clip mode:{" "}
-          <span className="text-neutral-200">
-            {PRESETS.find((p) => p.id === preset)?.label}
-          </span>
-        </summary>
-        <div className="grid grid-cols-2 gap-2 p-4 pt-1 sm:grid-cols-3">
-          {PRESETS.map((p) => (
-            <button
-              key={p.id}
-              onClick={() => setPreset(p.id)}
-              className={`rounded-md border px-3 py-2 text-left text-sm transition-colors ${
-                preset === p.id
-                  ? "border-amber-500 bg-amber-500/10"
-                  : "border-neutral-800 bg-neutral-900 hover:border-neutral-600"
-              }`}
-            >
-              <div className="font-medium">{p.label}</div>
-              <div className="text-xs text-neutral-500">{p.hint}</div>
-            </button>
-          ))}
-        </div>
-      </details>
+      <label className="mb-8 block">
+        <span className="text-sm text-neutral-300">
+          Focus <span className="text-neutral-500">(optional)</span>
+        </span>
+        <input
+          value={focusHint}
+          onChange={(e) => setFocusHint(e.target.value)}
+          placeholder='e.g. "emphasize funny moments" or "clips for a cooking audience"'
+          className="mt-1.5 w-full rounded-md border border-neutral-700 bg-neutral-900 px-4 py-3 text-sm outline-none transition-colors focus:border-amber-500"
+        />
+        <span className="mt-1.5 block text-xs text-neutral-500">
+          The AI studies the video first and invents the best clip categories
+          for it — use this only to steer that judgement.
+        </span>
+      </label>
 
       {error && <p className="mb-4 text-sm text-red-400">{error}</p>}
       {notice && <p className="mb-4 text-sm text-amber-300">{notice}</p>}

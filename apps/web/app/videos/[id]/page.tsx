@@ -1,7 +1,15 @@
 "use client";
 
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, Clip, Job, Signals, Transcript, Video } from "@/lib/api";
+import {
+  api,
+  Clip,
+  Job,
+  Signals,
+  Transcript,
+  Video,
+  VideoProfile,
+} from "@/lib/api";
 import { cat } from "@/lib/categories";
 import ClipCard from "@/components/ClipCard";
 import Heatmap from "@/components/Heatmap";
@@ -18,6 +26,46 @@ function groupByCategory(clips: Clip[]): [string, Clip[]][] {
   return [...groups.entries()];
 }
 
+function ProfilePanel({ profile }: { profile: VideoProfile }) {
+  return (
+    <details className="mb-8 rounded-xl border border-neutral-800 bg-neutral-900/40">
+      <summary className="cursor-pointer px-5 py-3.5 text-sm">
+        <span className="font-medium text-neutral-200">
+          What the AI understood
+        </span>
+        <span className="ml-2 text-neutral-500">
+          {profile.video_kind} · {profile.categories.length} categories invented
+        </span>
+      </summary>
+      <div className="border-t border-neutral-800 px-5 py-4 text-sm">
+        <p className="mb-1 text-neutral-300">{profile.summary}</p>
+        <p className="mb-4 text-xs text-neutral-500">
+          Audience: {profile.audience}
+          {profile.tone ? ` · Tone: ${profile.tone}` : ""}
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {profile.categories.map((pc) => (
+            <div
+              key={pc.slug}
+              className="rounded-lg border border-neutral-800 p-3"
+            >
+              <span
+                className={`rounded-full border px-2 py-0.5 text-xs font-medium ${cat(pc.slug, pc.label).chip}`}
+              >
+                {pc.label}
+              </span>
+              <p className="mt-2 text-xs text-neutral-400">{pc.description}</p>
+              <p className="mt-1 text-xs text-neutral-500">
+                Why it engages: {pc.engagement}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </details>
+  );
+}
+
 const STAGES = [
   "download",
   "ingest",
@@ -25,6 +73,7 @@ const STAGES = [
   "transcribe",
   "scenes",
   "signals",
+  "profile",
   "candidates",
   "scoring",
 ];
@@ -40,6 +89,7 @@ export default function VideoPage({
   const [clips, setClips] = useState<Clip[]>([]);
   const [signals, setSignals] = useState<Signals | null>(null);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
+  const [profile, setProfile] = useState<VideoProfile | null>(null);
   const [error, setError] = useState("");
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -66,6 +116,10 @@ export default function VideoPage({
         api
           .transcript(id)
           .then(setTranscript)
+          .catch(() => {});
+        api
+          .profile(id)
+          .then(setProfile)
           .catch(() => {});
         if (timer.current) {
           clearInterval(timer.current);
@@ -156,6 +210,7 @@ export default function VideoPage({
 
       {!processing && !failed && processJob && (
         <>
+          {profile && <ProfilePanel profile={profile} />}
           {signals && video.duration ? (
             <div className="mb-8">
               <h2 className="mb-2 text-sm font-medium text-neutral-400">
@@ -185,9 +240,9 @@ export default function VideoPage({
                 <section key={type}>
                   <h3 className="mb-3 flex items-center gap-2 text-sm font-medium">
                     <span
-                      className={`rounded-full border px-2.5 py-0.5 text-xs ${cat(type).chip}`}
+                      className={`rounded-full border px-2.5 py-0.5 text-xs ${cat(type, group[0]?.category_label).chip}`}
                     >
-                      {cat(type).label}
+                      {cat(type, group[0]?.category_label).label}
                     </span>
                     <span className="text-neutral-500">
                       {group.length} clip{group.length === 1 ? "" : "s"}

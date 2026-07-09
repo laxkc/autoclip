@@ -17,16 +17,23 @@ export default function ExportsPage() {
       .catch((e) => setError(String(e)));
   }, []);
 
+  const labelOf = (c: ExportClip) =>
+    cat(c.clip_type, c.category_label).label;
+
   const categories = useMemo(() => {
     if (!clips) return [];
-    const counts = new Map<string, number>();
-    for (const c of clips)
-      counts.set(c.clip_type, (counts.get(c.clip_type) ?? 0) + 1);
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+    const counts = new Map<string, { n: number; slug: string }>();
+    for (const c of clips) {
+      const l = labelOf(c);
+      const e = counts.get(l) ?? { n: 0, slug: c.clip_type };
+      e.n += 1;
+      counts.set(l, e);
+    }
+    return [...counts.entries()].sort((a, b) => b[1].n - a[1].n);
   }, [clips]);
 
   const shown =
-    clips?.filter((c) => filter === "all" || c.clip_type === filter) ?? [];
+    clips?.filter((c) => filter === "all" || labelOf(c) === filter) ?? [];
 
   if (error) return <p className="text-red-400">{error}</p>;
   if (!clips)
@@ -50,10 +57,10 @@ export default function ExportsPage() {
         </div>
         {shown.length > 0 && (
           <a
-            href={`/api/exports/zip${filter === "all" ? "" : `?category=${filter}`}`}
+            href={`/api/exports/zip${filter === "all" ? "" : `?label=${encodeURIComponent(filter)}`}`}
             className="rounded-md bg-amber-500 px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-amber-400"
           >
-            ⬇ Download {filter === "all" ? "all" : cat(filter).label} (
+            ⬇ Download {filter === "all" ? "all" : filter} (
             {shown.length})
           </a>
         )}
@@ -77,17 +84,17 @@ export default function ExportsPage() {
             >
               All ({clips.length})
             </button>
-            {categories.map(([type, n]) => (
+            {categories.map(([label, info]) => (
               <button
-                key={type}
-                onClick={() => setFilter(type)}
+                key={label}
+                onClick={() => setFilter(label)}
                 className={`rounded-full border px-3 py-1 text-sm transition-colors ${
-                  filter === type
-                    ? cat(type).chip + " brightness-125"
+                  filter === label
+                    ? cat(info.slug, label).chip + " brightness-125"
                     : "border-neutral-700 text-neutral-300 hover:border-neutral-500"
                 }`}
               >
-                {cat(type).label} ({n})
+                {label} ({info.n})
               </button>
             ))}
           </div>
@@ -107,9 +114,9 @@ export default function ExportsPage() {
                     onError={(e) => (e.currentTarget.style.display = "none")}
                   />
                   <span
-                    className={`absolute left-2 top-2 rounded-full border px-2 py-0.5 text-xs font-medium ${cat(c.clip_type).chip}`}
+                    className={`absolute left-2 top-2 rounded-full border px-2 py-0.5 text-xs font-medium ${cat(c.clip_type, c.category_label).chip}`}
                   >
-                    {cat(c.clip_type).label}
+                    {cat(c.clip_type, c.category_label).label}
                   </span>
                   <span className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 py-0.5 text-xs">
                     {Math.round(c.end_time - c.start_time)}s
