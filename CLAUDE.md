@@ -13,8 +13,9 @@ TikTok / Reels / Shorts. Runs entirely on the local machine (Apple M4, 16 GB).
 | `docs/03-pipeline-stages.md` | The 8 worker stages, their inputs/outputs |
 | `docs/04-agentic-reasoning.md` | **The Claude reasoning contract** — how `claude -p` is invoked, prompt structure, JSON contract, fallbacks |
 | `docs/05-schemas.md` | JSON artifact schemas (source of truth for pydantic models) |
-| `docs/06-presets.md` | Scoring rubrics per clip preset (funny/emotional/educational/viral/best10) |
+| `docs/06-presets.md` | Legacy preset rubrics (superseded by dynamic categories) |
 | `docs/07-build-phases.md` | Phase plan + acceptance criteria; current phase status |
+| `docs/08-dynamic-categories.md` | **Current scoring design**: two-pass profile → dynamic per-video categories |
 
 ## Layout
 
@@ -26,11 +27,16 @@ TikTok / Reels / Shorts. Runs entirely on the local machine (Apple M4, 16 GB).
 ## Commands
 
 ```bash
+make dev            # api (:8787 — 8000 is taken on this machine) + worker + web (:3000)
+make sync           # uv sync + npm install
+
 cd apps/worker
-uv sync                                    # install deps (Python 3.12 pinned)
-uv run autoclip process VIDEO.mp4 --preset funny   # full pipeline
-uv run autoclip process VIDEO.mp4 --no-llm --fast  # smoke test (tiny whisper, signal-only scores)
-uv run pytest                              # tests
+uv run autoclip process VIDEO.mp4                  # full pipeline (auto mode)
+uv run autoclip process VIDEO.mp4 --no-llm --fast  # smoke test (tiny whisper, signal-only)
+
+cd apps/web
+npx tsc --noEmit                                   # typecheck
+node tests/e2e.mjs /path/to/small.mp4              # browser E2E (needs make dev running)
 ```
 
 ## Hard rules

@@ -1,4 +1,9 @@
-# 06 — Presets & Scoring Rubrics
+# 06 — Presets & Scoring Rubrics (LEGACY)
+
+> **Superseded by docs/08-dynamic-categories.md.** Categories are now
+> invented per-video by the profiling pass; the fixed presets below remain
+> only as a CLI option and internal fallback. The UI always uses auto mode
+> with an optional focus hint.
 
 A preset changes two things:
 1. **Signal weights** in stage 6 (candidate generation) — `config.py`.

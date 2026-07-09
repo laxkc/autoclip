@@ -88,6 +88,14 @@ User-driven revision, all verified by 15/15 Playwright E2E checks:
   hooks); fallback scores capped at 6.9; live transcribe progress; orphaned
   running jobs requeue on worker start.
 
+## Phase 6 — Dynamic categories  ◀ CURRENT (design: docs/08)
+
+Two-pass reasoning: profile the video (kind, audience, invented categories,
+signal emphasis) → score candidates against the video's OWN categories.
+Removes all hardcoded niche vocabulary; works for any genre.
+**Accept when:** the documentary and a different-genre video each get
+sensible self-invented categories, E2E green.
+
 ## Status log
 
 - 2026-07-09: Docs written. Phase 1 implementation started.
