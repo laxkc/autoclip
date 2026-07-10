@@ -169,7 +169,8 @@ def _validate(raw: list, candidates: list[Candidate]) -> tuple[list[ClipVerdict]
     return list(verdicts.values()), errors
 
 
-LANG_NAMES = {"es": "Spanish", "fr": "French", "de": "German",
+LANG_NAMES = {"ne": "Nepali", "en": "English",
+              "es": "Spanish", "fr": "French", "de": "German",
               "pt": "Portuguese", "hi": "Hindi", "ja": "Japanese"}
 
 

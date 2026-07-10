@@ -36,13 +36,11 @@ const LAYOUTS = ["crop", "blur", "headline", "stack"] as const;
 const CAP_STYLES = ["hormozi", "karaoke", "minimal"] as const;
 const TABS = ["edit", "style", "info"] as const;
 const MOODS = ["off", "chill", "upbeat", "tense", "emotional"] as const;
+// user's target markets: Nepali + Hindi + English for now
 const LANGS: [string, string][] = [
-  ["es", "Español"],
-  ["fr", "Français"],
-  ["de", "Deutsch"],
-  ["pt", "Português"],
+  ["ne", "नेपाली"],
   ["hi", "हिन्दी"],
-  ["ja", "日本語"],
+  ["en", "English"],
 ];
 
 // docs/12: section header = lucide icon + uppercase kicker

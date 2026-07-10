@@ -24,6 +24,7 @@ from .schemas import Transcript
 log = logging.getLogger("autoclip.dub")
 
 VOICES = {
+    "ne": "ne-NP-SagarNeural",
     "es": "es-ES-AlvaroNeural",
     "fr": "fr-FR-HenriNeural",
     "de": "de-DE-ConradNeural",
