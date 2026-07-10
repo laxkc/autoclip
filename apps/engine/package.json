@@ -1,0 +1,18 @@
+{
+  "name": "autoclip-engine",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Caption/overlay render engine (Revideo) — docs/15 13b",
+  "scripts": {
+    "render": "node render.mjs"
+  },
+  "dependencies": {
+    "@revideo/2d": "^0.11.0",
+    "@revideo/core": "^0.11.0",
+    "@revideo/renderer": "^0.11.0",
+    "@revideo/ui": "^0.11.0",
+    "@revideo/vite-plugin": "^0.11.0",
+    "vite": "^8.1.4"
+  }
+}

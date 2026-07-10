@@ -7,14 +7,18 @@ Falls back from h264_videotoolbox to libx264 if the hardware encoder fails.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import subprocess
 from datetime import datetime
+from pathlib import Path
 
 from .. import config, subtitles
 from ..library import VideoLibrary
 from ..schemas import ClipVerdict, Signals, Transcript, VideoMeta
 from .ingest import RightsError
+
+log = logging.getLogger("autoclip.render")
 
 
 def subject_crop_offset(signals: "Signals", meta: VideoMeta,
@@ -229,6 +233,72 @@ def _write_mask_seq(boxes: list, duration: float, out) -> str:
     return str(mask_dir)
 
 
+def _ass_hex(c: "str | None") -> "str | None":
+    """ASS &HBBGGRR& -> #RRGGBB for the engine."""
+    if not c:
+        return None
+    h = c.strip("&").lstrip("H")
+    if len(h) == 8:
+        h = h[2:]
+    return f"#{h[4:6]}{h[2:4]}{h[0:2]}"
+
+
+def _engine_overlay(transcript: Transcript, start: float, end: float,
+                    cap: dict, out) -> "Path | None":
+    """Browser-grade caption overlay via the Revideo engine (docs/15
+    13b). Returns the alpha .mov, or None -> caller falls back to ASS.
+    Skips styles the engine scene doesn't cover yet (karaoke, boxes)."""
+    import json as _json
+    import shutil as _shutil
+    import subprocess as _sp
+
+    engine = Path(__file__).resolve().parents[3] / "engine"
+    if not (engine / "render.mjs").exists() or not _shutil.which("node"):
+        return None
+    if cap.get("animation") == "karaoke" or cap.get("back_box"):
+        return None
+    words = [{"word": w.word, "start": w.start, "end": w.end}
+             for seg in transcript.segments for w in seg.words
+             if w.start >= start - 0.2 and w.end <= end + 0.2]
+    if not words:
+        return None
+    pos_y = {"low": 560, "mid": 160, "high": -520}.get(
+        cap.get("position", "low"), 560)
+    job = {
+        "words": words, "clipStart": start, "duration": end - start,
+        "width": 1080, "height": 1920,
+        "outFile": f"{out.stem}_cap.mov", "outDir": str(out.parent),
+        "preset": {
+            "font": cap.get("font", "Arial"),
+            "size": cap.get("size", 90),
+            "uppercase": bool(cap.get("uppercase")),
+            "fill": _ass_hex(cap.get("fill")) or "#FFFFFF",
+            "keyword": _ass_hex((cap.get("keyword_colors") or [None])[0])
+            or "#FFE500",
+            "stroke": max(2, int(cap.get("outline", 5)) + 4),
+            "animation": cap.get("animation", "none"),
+            "grouping": cap.get("grouping", 3),
+            "y": pos_y,
+        },
+    }
+    job_path = out.parent / f".{out.stem}_capjob.json"
+    job_path.write_text(_json.dumps(job))
+    try:
+        proc = _sp.run(["node", "render.mjs", str(job_path)],
+                       cwd=engine, capture_output=True, text=True,
+                       timeout=max(120, (end - start) * 4))
+        if proc.returncode != 0:
+            log.warning("caption engine failed: %s", proc.stderr[-300:])
+            return None
+        mov = out.parent / f"{out.stem}_cap.mov"
+        return mov if mov.exists() else None
+    except Exception as e:
+        log.warning("caption engine error: %s", e)
+        return None
+    finally:
+        job_path.unlink(missing_ok=True)
+
+
 def _render_segment(lib: VideoLibrary, transcript: Transcript,
                     start: float, end: float, out: Path, hook: str,
                     crop_x_offset: int = 0, layout: str = "crop",
@@ -294,11 +364,18 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
                f"w='iw*t/{duration:.3f}':color={pb_c}@0.9:t=fill")
         graph = graph + bar if not is_complex else graph.replace(
             "[v]", bar + "[v]", 1) if graph.endswith("[v]") else graph
+    cap_overlay = None
+    if cap_params and translations is None:
+        cap_overlay = _engine_overlay(transcript, start, end,
+                                      cap_params, out)
+        if cap_overlay:
+            log.info("captions via engine overlay: %s", cap_overlay.name)
     ass_path.write_text(
         subtitles.build_ass(transcript, start, end, hook, layout=layout,
                             caption_style=caption_style,
                             translations=translations,
-                            template_captions=cap_params))
+                            template_captions=cap_params,
+                            captions_off=cap_overlay is not None))
 
     ffmpeg_bin, ffprobe_bin = config.ffmpeg_paths()
     has_audio = _has_audio_stream(ffprobe_bin, str(lib.source))
@@ -379,7 +456,14 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
         if mask_dir:
             inputs += ["-framerate", str(MASK_FPS),
                        "-i", f"{mask_dir}/%04d.png"]
+        if cap_overlay:
+            inputs += ["-i", str(cap_overlay)]
         full = (graph if graph.endswith("[v]") else graph + "[v]") + agraph
+        if cap_overlay:
+            ci = 1 + (1 if music else 0) + (1 if mask_dir else 0)
+            full = full.replace(
+                "[v]", "[precap]", 1) + (
+                f";[precap][{ci}:v]overlay=0:0:shortest=0[v]")
         maps = ["-map", "[v]"]
         audio_opts: list[str] = ["-an"]
         if agraph:
@@ -400,6 +484,8 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
         if mask_dir:
             import shutil
             shutil.rmtree(mask_dir, ignore_errors=True)
+        if cap_overlay:
+            cap_overlay.unlink(missing_ok=True)
     return layout
 
 

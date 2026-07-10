@@ -225,7 +225,8 @@ def build_ass(transcript: Transcript, clip_start: float, clip_end: float,
               hook: str, layout: str = "crop",
               caption_style: str = "hormozi",
               translations: "list[str] | None" = None,
-              template_captions: "dict | None" = None) -> str:
+              template_captions: "dict | None" = None,
+              captions_off: bool = False) -> str:
     """ASS content for one clip; timestamps relative to the trimmed clip."""
     pos = LAYOUT_POS.get(layout, LAYOUT_POS["crop"])
     events: list[str] = []
@@ -240,12 +241,14 @@ def build_ass(transcript: Transcript, clip_start: float, clip_end: float,
             f"{anim}{_escape(hook.upper())}"
         )
 
-    if translations is not None:
+    if captions_off:
+        cap_events = []
+    elif translations is not None:
         groups = caption_groups(transcript, clip_start, clip_end,
                                 caption_style)
         cap_events = _translated_events(groups, translations, clip_start,
                                         caption_style)
-    else:
+    elif True:
         clip_words = [
             w for seg in transcript.segments for w in seg.words
             if w.start >= clip_start - 0.2 and w.end <= clip_end + 0.2
