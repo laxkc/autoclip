@@ -123,6 +123,13 @@ rendered compilations/series as weekly anchors, unrendered clips flagged
 with what to render first; buttons on the Content Lines page. Phase 7
 complete — the Content Production Brain (docs/09) is fully shipped.
 
+## Phase 8 — Adaptive layouts  ◀ CURRENT (design: docs/11)
+
+Four render layouts (crop / blur / headline / stack) chosen by the AI per
+clip, user-overridable with live preview simulation; safe-zone-aware text.
+**Accept when:** one clip per layout rendered from real footage and
+frame-verified; E2E green.
+
 ## Phase 6 — Dynamic categories  ✅ DONE 2026-07-09 (design: docs/08)
 
 Two-pass reasoning: profile the video (kind, audience, invented categories,

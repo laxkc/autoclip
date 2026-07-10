@@ -105,10 +105,10 @@ Blocked for `analysis_only` videos. Per approved clip:
 
 ```text
 1. Trim: re-encode from start to end (frame-accurate)
-2. Crop to 9:16: scale to height 1920, crop to 1080 wide centered on the
-   **median detected subject position** over the clip window
-   (`render.subject_crop_offset`); falls back to center crop when no
-   subject data; a user-set crop X-offset always wins
+2. Frame per the clip's **layout** (docs/11): `crop` (subject-tracked
+   full-bleed), `blur` (full frame + blurred fill), `headline` (persistent
+   title card above the full frame), `stack` (two speaker crops). Subject
+   position: SAM3 track > YOLO median > center; user crop offset wins
 3. Subtitles: word-timed ASS from whisper words — 2–3 words per line,
    bold, white with black outline, active-word highlight color
 4. Hook overlay: hook text as top-third title card for first 2.5 s
