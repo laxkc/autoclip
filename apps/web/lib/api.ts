@@ -54,6 +54,7 @@ export type Clip = {
     spotlight?: boolean;
     bg_blur?: boolean;
     trails?: boolean;
+    subject_follow?: boolean;
   };
   score: number;
   score_breakdown: Record<string, number>;

@@ -89,7 +89,8 @@ def _layout_graph(layout: str, meta: VideoMeta, lib: VideoLibrary,
                   start: float, end: float, crop_x_offset: int,
                   ass_arg: str,
                   punch_times: "list[float] | None" = None,
-                  base_zoom: float = 0.06
+                  base_zoom: float = 0.06,
+                  follow_x: "str | None" = None
                   ) -> tuple[str, str, bool]:
     """(filter string, effective layout, is_complex) per docs/11."""
     w, h = config.RENDER_WIDTH, config.RENDER_HEIGHT
@@ -149,12 +150,44 @@ def _layout_graph(layout: str, meta: VideoMeta, lib: VideoLibrary,
         zoom = (f"crop=w='iw/({f_expr})':h='ih/({f_expr})'"
                 f":x='(iw-iw/({f_expr}))/2':y='(ih-ih/({f_expr}))/2',"
                 f"scale={w}:{h}:flags=lanczos,")
+    x_part = (f"x='{follow_x}'" if follow_x
+              else f"x=(iw-ow)/2+{crop_x_offset}")
     vf = (
         f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
-        f"crop={w}:{h}:x=(iw-ow)/2+{crop_x_offset}:y=(ih-oh)/2,"
+        f"crop={w}:{h}:{x_part}:y=(ih-oh)/2,"
         f"{zoom}ass='{ass_arg}'"
     )
     return vf, "crop", False
+
+
+def follow_x_expr(boxes: list, meta, w: int = 1080,
+                  h: int = 1920) -> "str | None":
+    """Subject-follow reframe (docs/15 13c): piecewise-linear crop-x
+    expression from SAM3 tracked boxes so the 9:16 window pans with the
+    subject. Points are bucketed per second and smoothed; returns an
+    ffmpeg expr in scaled-source pixels, or None if too few points."""
+    if not boxes or len(boxes) < 3:
+        return None
+    scale = max(w / meta.width, h / meta.height)
+    iw_s = meta.width * scale
+    max_x = max(0.0, iw_s - w)
+    # bucket cx per second, then 3-tap smooth
+    buckets: dict[int, list[float]] = {}
+    for t, cx, *_ in boxes:
+        buckets.setdefault(int(t), []).append(cx)
+    pts = sorted((sec + 0.5, sum(v) / len(v)) for sec, v in buckets.items())
+    if len(pts) < 2:
+        return None
+    xs = [min(max(cx * iw_s - w / 2, 0.0), max_x) for _, cx in pts]
+    xs = [xs[0]] + [(xs[i - 1] + xs[i] + xs[i + 1]) / 3
+                    for i in range(1, len(xs) - 1)] + [xs[-1]]
+    pts = [(t, x) for (t, _), x in zip(pts, xs)][:24]  # cap expr length
+    expr = f"{pts[-1][1]:.0f}"
+    for (t0, x0), (t1, x1) in reversed(list(zip(pts, pts[1:]))):
+        seg = (f"{x0:.0f}+({x1:.0f}-{x0:.0f})*"
+               f"(t-{t0:.2f})/{t1 - t0:.2f}")
+        expr = f"if(lt(t,{t1:.2f}),{seg},{expr})"
+    return f"if(lt(t,{pts[0][0]:.2f}),{pts[0][1]:.0f},{expr})"
 
 
 def _pick_music(mood: "str | None", seed: str) -> "Path | None":
@@ -353,9 +386,19 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
     ass_arg = str(ass_path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
     base_zoom = ((look.get("motion") or {}).get("base_zoom", 0.06)
                  if look else 0.06)
+    follow_x = None
+    tracked_boxes = None
+    if effects.get("subject_follow") and layout == "crop":
+        from .. import sam3
+        tracked_boxes = sam3.subject_boxes(lib, meta, start, end)
+        if tracked_boxes:
+            follow_x = follow_x_expr(tracked_boxes, meta)
+            if follow_x:
+                log.info("subject-follow reframe active (%d points)",
+                         len(tracked_boxes))
     graph, layout, is_complex = _layout_graph(
         layout, meta, lib, start, end, crop_x_offset, ass_arg,
-        punch_times=punch_times, base_zoom=base_zoom)
+        punch_times=punch_times, base_zoom=base_zoom, follow_x=follow_x)
     if config.runtime_settings()["progress_bar"]:
         # animated progress bar along the bottom edge (pro package staple)
         pb = (look.get("progress") or {}) if look else {}
@@ -411,7 +454,8 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
     mask_dir = None
     if effects.get("spotlight") or effects.get("bg_blur"):
         from .. import sam3
-        boxes = sam3.subject_boxes(lib, meta, start, end)
+        boxes = (tracked_boxes if tracked_boxes is not None
+                 else sam3.subject_boxes(lib, meta, start, end))
         if boxes:
             mask_dir = _write_mask_seq(boxes, duration, out)
     if mask_dir:

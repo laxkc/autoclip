@@ -855,6 +855,18 @@ export default function ClipDetail({
                 onChange={(v) => saveEffects({ punch_zoom: v })}
               />
             </div>
+            <div className="mt-2 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs text-neutral-300">Follow subject</p>
+                <p className="text-[10px] text-neutral-600">
+                  Crop pans with the SAM 3 tracked subject (crop layout)
+                </p>
+              </div>
+              <Switch
+                on={!!effects.subject_follow}
+                onChange={(v) => saveEffects({ subject_follow: v })}
+              />
+            </div>
           </div>
           <div>
             <Kicker icon={Languages} label="Caption language" />

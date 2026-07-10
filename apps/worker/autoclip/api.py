@@ -896,7 +896,8 @@ def clip_feedback(clip_id: int, body: FeedbackIn):
             if isinstance(body.edit_delta.get("effects"), dict):
                 fx = body.edit_delta["effects"]
                 allowed = {"music", "punch_zoom", "caption_lang",
-                           "spotlight", "bg_blur", "trails"}
+                           "spotlight", "bg_blur", "trails",
+                           "subject_follow"}
                 current = _json.loads(clip.effects or "{}")
                 current.update({k: v for k, v in fx.items()
                                 if k in allowed})
