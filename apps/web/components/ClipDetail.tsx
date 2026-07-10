@@ -124,6 +124,7 @@ export default function ClipDetail({
   // live effects preview (docs/13): music bed, punch pulse, translations
   const musicRef = useRef<HTMLAudioElement>(null);
   const [punched, setPunched] = useState(false);
+  const [demoT, setDemoT] = useState<number | null>(null);
   const [translations, setTranslations] = useState<string[] | null>(null);
   const [translating, setTranslating] = useState(false);
   const [capPresets, setCapPresets] = useState<Record<string, CaptionPreset>>({});
@@ -187,10 +188,54 @@ export default function ClipDetail({
     musicRef.current?.pause();
   }, [clip.id, clip.hook, clip.caption, clip.start_time, clip.end_time]);
 
-  // punch-zoom preview: periodic 1.13x pulse while playing (render puts
-  // them at real audio spikes; the preview shows the feel)
+  // live motion preview (docs/15): the canvas simulates the active
+  // motion preset — base push, beat pulse, handheld shake — while
+  // playing, and runs a short demo when a preset is picked while paused
+  const activeMotion: MotionPreset | undefined =
+    motionPresets[effects.motion || ""] ??
+    (effects.punch_zoom
+      ? { label: "", punch: true, base_zoom: 0.06 }
+      : motionPresets["slow_push"]);
+
+  const demoRaf = useRef(0);
+  const runMotionDemo = () => {
+    cancelAnimationFrame(demoRaf.current);
+    const t0 = performance.now();
+    const tick = () => {
+      const el = (performance.now() - t0) / 1000;
+      if (el >= 1.6) {
+        setDemoT(null);
+        return;
+      }
+      setDemoT(el);
+      demoRaf.current = requestAnimationFrame(tick);
+    };
+    demoRaf.current = requestAnimationFrame(tick);
+  };
+
+  const motionTransform = (() => {
+    if (layout !== "crop" || !activeMotion) return "";
+    const mt = playing ? now - start : demoT;
+    if (mt === null || mt < 0) return "";
+    const dur = Math.max(0.1, end - start);
+    const prog = playing ? Math.min(mt / dur, 1) : Math.min(mt / 1.6, 1);
+    let z = 1 + (activeMotion.base_zoom ?? 0) * prog;
+    z += (activeMotion.pulse ?? 0) * Math.sin(mt * 2.6) ** 2;
+    if (punched) z *= 1.13;
+    const sPx = (activeMotion.shake ?? 0) * 0.32; // 340px preview scale
+    const sx = sPx
+      ? sPx * Math.sin(mt * 12.7) + sPx * 0.6 * Math.sin(mt * 7.9)
+      : 0;
+    const sy = sPx
+      ? sPx * 0.8 * Math.sin(mt * 11.3) + sPx * 0.5 * Math.sin(mt * 6.1)
+      : 0;
+    if (sPx) z += 0.02; // jitter headroom, mirrors the render
+    return `scale(${z.toFixed(4)}) translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+  })();
+
   useEffect(() => {
-    if (!playing || !effects.punch_zoom || layout !== "crop") return;
+    const punchOn = activeMotion?.punch || effects.punch_zoom;
+    if (!playing || !punchOn || layout !== "crop") return;
     const iv = setInterval(() => {
       setPunched(true);
       setTimeout(() => setPunched(false), 350);
@@ -199,7 +244,8 @@ export default function ClipDetail({
       clearInterval(iv);
       setPunched(false);
     };
-  }, [playing, effects.punch_zoom, layout]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, effects.punch_zoom, effects.motion, layout]);
 
   // keep the music bed in lockstep with playback + mood changes
   useEffect(() => {
@@ -487,16 +533,20 @@ export default function ClipDetail({
             ref={videoRef}
             src={`/api/videos/${clip.video_id}/file`}
             preload="metadata"
-            className={`transition-transform duration-150 ease-out ${
+            className={`${
               layout === "crop"
-                ? `h-full w-full object-cover ${punched ? "scale-[1.13]" : ""}`
+                ? "h-full w-full object-cover"
                 : layout === "headline"
                   ? "relative top-[30%] h-auto w-full object-contain"
                   : layout === "stack"
                     ? "h-1/2 w-full object-cover object-left"
                     : "relative top-1/2 h-auto w-full -translate-y-1/2 object-contain"
             }`}
-            style={{ filter: gradeCss(colorPresets[colorPreset]) }}
+            style={{
+              filter: gradeCss(colorPresets[colorPreset]),
+              transform: motionTransform || undefined,
+              transition: punched ? "transform 130ms ease-out" : undefined,
+            }}
             onLoadedMetadata={(e) => {
               e.currentTarget.currentTime = start;
             }}
@@ -852,12 +902,26 @@ export default function ClipDetail({
             )}
           </div>
           <div>
-            <Kicker icon={Zap} label="Motion" />
-            <div className="mt-1.5 grid grid-cols-3 gap-1">
+            <div className="flex items-center justify-between">
+              <Kicker icon={Zap} label="Motion" />
+              {layout !== "crop" && (
+                <span className="text-[10px] text-neutral-600">
+                  crop layout only
+                </span>
+              )}
+            </div>
+            <div
+              className={`mt-1.5 grid grid-cols-3 gap-1 ${
+                layout !== "crop" ? "pointer-events-none opacity-40" : ""
+              }`}
+            >
               {Object.entries(motionPresets).map(([name, m]) => (
                 <button
                   key={name}
-                  onClick={() => saveEffects({ motion: name })}
+                  onClick={() => {
+                    saveEffects({ motion: name });
+                    if (!playing) runMotionDemo();
+                  }}
                   title={
                     [
                       m.base_zoom ? "slow push" : "",
