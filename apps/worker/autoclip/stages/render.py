@@ -90,7 +90,8 @@ def _layout_graph(layout: str, meta: VideoMeta, lib: VideoLibrary,
                   ass_arg: str,
                   punch_times: "list[float] | None" = None,
                   base_zoom: float = 0.06,
-                  follow_x: "str | None" = None
+                  follow_x: "str | None" = None,
+                  pulse: float = 0.0, shake: int = 0
                   ) -> tuple[str, str, bool]:
     """(filter string, effective layout, is_complex) per docs/11."""
     w, h = config.RENDER_WIDTH, config.RENDER_HEIGHT
@@ -139,8 +140,12 @@ def _layout_graph(layout: str, meta: VideoMeta, lib: VideoLibrary,
     # sturdier than zoompan for real video
     dur = max(0.1, end - start)
     terms = []
-    if config.runtime_settings()["motion_zoom"]:
+    if config.runtime_settings()["motion_zoom"] and base_zoom > 0:
         terms.append(f"{base_zoom}*min(t/{dur:.2f},1)")
+    if pulse > 0:  # beat pulse: soft periodic push (docs/15 motion)
+        terms.append(f"{pulse}*pow(sin(t*2.6),2)")
+    if shake > 0:  # keep headroom so the jitter never leaves the frame
+        terms.append("0.02")
     for pt in (punch_times or [])[:config.PUNCH_MAX]:
         terms.append(
             f"{config.PUNCH_ZOOM}*between(t,{pt:.2f},{pt + config.PUNCH_SEC:.2f})")
@@ -150,11 +155,15 @@ def _layout_graph(layout: str, meta: VideoMeta, lib: VideoLibrary,
         zoom = (f"crop=w='iw/({f_expr})':h='ih/({f_expr})'"
                 f":x='(iw-iw/({f_expr}))/2':y='(ih-ih/({f_expr}))/2',"
                 f"scale={w}:{h}:flags=lanczos,")
-    x_part = (f"x='{follow_x}'" if follow_x
-              else f"x=(iw-ow)/2+{crop_x_offset}")
+    jx = (f"+{shake}*sin(t*12.7)+{shake * 0.6:.1f}*sin(t*7.9)"
+          if shake > 0 else "")
+    jy = (f"+{shake * 0.8:.1f}*sin(t*11.3)+{shake * 0.5:.1f}*sin(t*6.1)"
+          if shake > 0 else "")
+    x_part = (f"x='{follow_x}{jx}'" if follow_x
+              else f"x='(iw-ow)/2+{crop_x_offset}{jx}'")
     vf = (
         f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
-        f"crop={w}:{h}:{x_part}:y=(ih-oh)/2,"
+        f"crop={w}:{h}:{x_part}:y='(ih-oh)/2{jy}',"
         f"{zoom}ass='{ass_arg}'"
     )
     return vf, "crop", False
@@ -367,8 +376,11 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
     if grade_params is None and look:
         grade_params = look.get("grade")
 
+    motion = presets_mod.motions().get(effects.get("motion") or "")
+    want_punch = (motion["punch"] if motion
+                  else bool(effects.get("punch_zoom")))
     punch_times = (punch_times_from_signals(lib, start, end)
-                   if effects.get("punch_zoom") else [])
+                   if want_punch else [])
 
     translations = None
     lang = effects.get("caption_lang")
@@ -384,7 +396,8 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
     # fallback may change layout, so build ass AFTER resolving it
     ass_path = out.with_suffix(".ass")
     ass_arg = str(ass_path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
-    base_zoom = ((look.get("motion") or {}).get("base_zoom", 0.06)
+    base_zoom = (motion["base_zoom"] if motion
+                 else (look.get("motion") or {}).get("base_zoom", 0.06)
                  if look else 0.06)
     follow_x = None
     tracked_boxes = None
@@ -398,7 +411,9 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
                          len(tracked_boxes))
     graph, layout, is_complex = _layout_graph(
         layout, meta, lib, start, end, crop_x_offset, ass_arg,
-        punch_times=punch_times, base_zoom=base_zoom, follow_x=follow_x)
+        punch_times=punch_times, base_zoom=base_zoom, follow_x=follow_x,
+        pulse=motion["pulse"] if motion else 0.0,
+        shake=int(motion["shake"]) if motion else 0)
     if config.runtime_settings()["progress_bar"]:
         # animated progress bar along the bottom edge (pro package staple)
         pb = (look.get("progress") or {}) if look else {}
@@ -477,14 +492,27 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
     if grade_params:
         g = grade_params
         gf = []
-        if any(abs(g.get(k, 1.0) - 1.0) > 0.01
-               for k in ("contrast", "saturation", "gamma")):
+        if (any(abs(g.get(k, 1.0) - 1.0) > 0.01
+                for k in ("contrast", "saturation", "gamma"))
+                or abs(g.get("brightness", 0)) > 0.005):
             gf.append(f"eq=contrast={g.get('contrast', 1.0)}"
                       f":saturation={g.get('saturation', 1.0)}"
-                      f":gamma={g.get('gamma', 1.0)}")
+                      f":gamma={g.get('gamma', 1.0)}"
+                      f":brightness={g.get('brightness', 0)}")
         w = g.get("warmth", 0)
+        cb = []
         if abs(w) > 0.01:
-            gf.append(f"colorbalance=rs={w * 0.3:.3f}:bs={-w * 0.3:.3f}")
+            cb.append(f"rm={w * 0.3:.3f}:bm={-w * 0.3:.3f}")
+        if g.get("sh_cool", 0) > 0.01:  # teal shadows
+            cb.append(f"bs={g['sh_cool']:.3f}:rs={-g['sh_cool'] * 0.5:.3f}")
+        if g.get("hi_warm", 0) > 0.01:  # warm highlights (skin pop)
+            cb.append(f"rh={g['hi_warm']:.3f}:bh={-g['hi_warm'] * 0.6:.3f}")
+        if cb:
+            gf.append("colorbalance=" + ":".join(cb))
+        if g.get("grain", 0) > 0:
+            gf.append(f"noise=alls={int(g['grain'])}:allf=t")
+        if g.get("vignette"):
+            gf.append("vignette=PI/4.6")
         if gf:
             graph = graph.replace("[0:v]", "[0:v]" + ",".join(gf) + ",", 1)
 

@@ -453,7 +453,8 @@ def clip_translations(clip_id: int, lang: str):
 def list_presets():
     """Per-dimension preset galleries (docs/15)."""
     from . import presets
-    return {"captions": presets.captions(), "colors": presets.colors()}
+    return {"captions": presets.captions(), "colors": presets.colors(),
+            "motions": presets.motions()}
 
 
 @app.get("/templates")
@@ -897,7 +898,7 @@ def clip_feedback(clip_id: int, body: FeedbackIn):
                 fx = body.edit_delta["effects"]
                 allowed = {"music", "punch_zoom", "caption_lang",
                            "spotlight", "bg_blur", "trails",
-                           "subject_follow"}
+                           "subject_follow", "motion"}
                 current = _json.loads(clip.effects or "{}")
                 current.update({k: v for k, v in fx.items()
                                 if k in allowed})

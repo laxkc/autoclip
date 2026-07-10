@@ -18,7 +18,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { api, assColor, CaptionPreset, Clip, ColorPreset, fmtTime, Transcript } from "@/lib/api";
+import { api, assColor, CaptionPreset, Clip, ColorPreset, fmtTime, MotionPreset, Transcript } from "@/lib/api";
 import { cat } from "@/lib/categories";
 import ScoreRing from "@/components/ScoreRing";
 import { useToast } from "@/components/Toast";
@@ -128,6 +128,7 @@ export default function ClipDetail({
   const [translating, setTranslating] = useState(false);
   const [capPresets, setCapPresets] = useState<Record<string, CaptionPreset>>({});
   const [colorPresets, setColorPresets] = useState<Record<string, ColorPreset>>({});
+  const [motionPresets, setMotionPresets] = useState<Record<string, MotionPreset>>({});
   const [capPreset, setCapPreset] = useState(clip.caption_preset || "");
   const [colorPreset, setColorPreset] = useState(clip.color_preset || "");
 
@@ -135,6 +136,7 @@ export default function ClipDetail({
     api.presets().then((d) => {
       setCapPresets(d.captions);
       setColorPresets(d.colors);
+      setMotionPresets(d.motions ?? {});
     }).catch(() => {});
   }, []);
   useEffect(() => {
@@ -740,7 +742,7 @@ export default function ClipDetail({
       )}
 
       {tab === "style" && (
-        <div className="space-y-4">
+        <div className="divide-y divide-neutral-800/50 [&>div]:py-3.5 [&>div:first-child]:pt-0 [&>div:last-child]:pb-0">
           <div>
             <Kicker icon={LayoutTemplate} label="Layout" />
             <div className="mt-1.5 flex gap-1">
@@ -851,17 +853,29 @@ export default function ClipDetail({
           </div>
           <div>
             <Kicker icon={Zap} label="Motion" />
-            <div className="mt-1.5 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs text-neutral-300">Punch zooms</p>
-                <p className="text-[10px] text-neutral-600">
-                  Snap 1.13× zoom hits at audio spikes
-                </p>
-              </div>
-              <Switch
-                on={!!effects.punch_zoom}
-                onChange={(v) => saveEffects({ punch_zoom: v })}
-              />
+            <div className="mt-1.5 grid grid-cols-3 gap-1">
+              {Object.entries(motionPresets).map(([name, m]) => (
+                <button
+                  key={name}
+                  onClick={() => saveEffects({ motion: name })}
+                  title={
+                    [
+                      m.base_zoom ? "slow push" : "",
+                      m.punch ? "punch-ins at audio spikes" : "",
+                      m.pulse ? "beat pulse" : "",
+                      m.shake ? "handheld shake" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" + ") || "no motion"
+                  }
+                  className={pill(
+                    (effects.motion || null) === name ||
+                      (!effects.motion && name === "slow_push"),
+                  )}
+                >
+                  {m.label}
+                </button>
+              ))}
             </div>
             <div className="mt-2 flex items-center justify-between gap-3">
               <div>

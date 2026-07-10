@@ -66,6 +66,21 @@ CAPTIONS: dict[str, dict] = {
                     "animation": "pop", "grouping": 2},
 }
 
+MOTIONS: dict[str, dict] = {
+    "static": {"label": "Static", "base_zoom": 0.0, "punch": False,
+               "pulse": 0.0, "shake": 0},
+    "slow_push": {"label": "Slow Push", "base_zoom": 0.07,
+                  "punch": False, "pulse": 0.0, "shake": 0},
+    "punch_in": {"label": "Punch-In", "base_zoom": 0.05, "punch": True,
+                 "pulse": 0.0, "shake": 0},
+    "handheld": {"label": "Handheld", "base_zoom": 0.05, "punch": False,
+                 "pulse": 0.0, "shake": 7},
+    "pulse": {"label": "Beat Pulse", "base_zoom": 0.04, "punch": False,
+              "pulse": 0.035, "shake": 0},
+    "hype": {"label": "Hype", "base_zoom": 0.06, "punch": True,
+             "pulse": 0.03, "shake": 5},
+}
+
 COLORS: dict[str, dict] = {
     "none": {"label": "Original", "contrast": 1.0, "saturation": 1.0,
              "gamma": 1.0, "warmth": 0},
@@ -81,21 +96,37 @@ COLORS: dict[str, dict] = {
                    "saturation": 1.05, "gamma": 0.95, "warmth": -0.12},
     "vintage": {"label": "Vintage", "contrast": 0.95, "saturation": 0.8,
                 "gamma": 1.05, "warmth": 0.2},
+    "teal_orange": {"label": "Teal-Orange", "contrast": 1.1,
+                    "saturation": 1.15, "gamma": 1.0, "warmth": 0,
+                    "sh_cool": 0.16, "hi_warm": 0.1},
+    "golden_hour": {"label": "Golden Hour", "contrast": 0.97,
+                    "saturation": 1.1, "gamma": 1.04, "warmth": 0.22,
+                    "brightness": 0.02},
+    "faded": {"label": "Faded", "contrast": 0.88, "saturation": 0.82,
+              "gamma": 1.08, "warmth": 0.05, "grain": 8},
+    "noir": {"label": "Noir", "contrast": 1.25, "saturation": 0.0,
+             "gamma": 0.98, "warmth": 0, "vignette": True, "grain": 6},
+    "cinema_dark": {"label": "Cinema Dark", "contrast": 1.12,
+                    "saturation": 0.95, "gamma": 0.92, "warmth": -0.06,
+                    "sh_cool": 0.1, "vignette": True},
 }
 
 PRESETS_DIR = config.AUTOCLIP_HOME / "presets"
 
 
 def _load(name: str, builtins: dict) -> dict[str, dict]:
+    """User file wins per key; NEW built-ins merge in (and persist) so
+    shipping more presets reaches existing installs."""
     path = PRESETS_DIR / f"{name}.json"
+    merged = dict(builtins)
     if path.exists():
         try:
-            return json.loads(path.read_text())
+            merged.update(json.loads(path.read_text()))
         except Exception:
             pass
     PRESETS_DIR.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(builtins, indent=2))
-    return dict(builtins)
+    path.write_text(json.dumps(merged, indent=2))
+    return merged
 
 
 def captions() -> dict[str, dict]:
@@ -104,6 +135,10 @@ def captions() -> dict[str, dict]:
 
 def colors() -> dict[str, dict]:
     return _load("colors", COLORS)
+
+
+def motions() -> dict[str, dict]:
+    return _load("motions", MOTIONS)
 
 
 def for_line(slug: str, label: str) -> dict:

@@ -10,7 +10,9 @@ own preset gallery**:
 | Captions | 12+ named caption templates | `caption_preset` |
 | Color | grade presets (punchy, film-warm, B&W…) | `color_preset` |
 | Layout | 4 framings (+ per-layout options) | `layout` |
-| Motion | punch zooms, base zoom | `effects` |
+| Motion | 6 named motion presets (research: punch-ins at audio
+peaks, handheld shake, slow push, beat pulse — speed ramping
+deliberately excluded, it desyncs speech) | `effects.motion` |
 | Audio | music moods | `effects.music` |
 | SAM3 | spotlight, bg-blur, (trails gated) | `effects` |
 
@@ -21,8 +23,14 @@ built-ins on first read, user file wins (brand kit). Caption preset
 params feed the parameterized ASS engine (subtitles v2): font, size,
 fill, uppercase, keyword_colors rotation, outline(+colour), shadow,
 back_box(+colour), position, animation (pop|karaoke|none), grouping.
-Color preset = {contrast, saturation, gamma, warmth} rendered as
-eq+colorbalance ahead of every layout graph.
+Color preset = {contrast, saturation, gamma, warmth, brightness,
+sh_cool (teal shadows), hi_warm (warm highlights — the teal-orange
+split), vignette, grain} rendered as eq + colorbalance (+noise,
++vignette) ahead of every layout graph. 12 grades incl. teal_orange,
+golden_hour, faded, noir, cinema_dark. Motion preset = {base_zoom,
+punch, pulse, shake}; shake = dual-sine crop jitter with 2% zoom
+headroom so the window never leaves the frame. Preset files MERGE:
+user keys win, new built-ins appear on upgrade.
 
 ## Resolution order at render time
 

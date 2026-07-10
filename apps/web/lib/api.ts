@@ -55,6 +55,7 @@ export type Clip = {
     bg_blur?: boolean;
     trails?: boolean;
     subject_follow?: boolean;
+    motion?: string | null;
   };
   score: number;
   score_breakdown: Record<string, number>;
@@ -167,6 +168,19 @@ export type ColorPreset = {
   saturation?: number;
   gamma?: number;
   warmth?: number;
+  brightness?: number;
+  sh_cool?: number;
+  hi_warm?: number;
+  vignette?: boolean;
+  grain?: number;
+};
+
+export type MotionPreset = {
+  label: string;
+  base_zoom?: number;
+  punch?: boolean;
+  pulse?: number;
+  shake?: number;
 };
 
 export const api = {
@@ -176,6 +190,7 @@ export const api = {
         r.json() as Promise<{
           captions: Record<string, CaptionPreset>;
           colors: Record<string, ColorPreset>;
+          motions: Record<string, MotionPreset>;
         }>,
     ),
   videos: () => fetch("/api/videos").then((r) => j<Video[]>(r)),
