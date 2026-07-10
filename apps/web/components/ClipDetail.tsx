@@ -801,27 +801,39 @@ export default function ClipDetail({
             </div>
           </div>
           <div className="rounded-lg border border-neutral-800/80 bg-neutral-900/40 p-2.5">
-            <Kicker icon={Lock} label="Mask effects" />
+            <Kicker icon={Zap} label="SAM 3 subject effects" />
             <div className="mt-2 space-y-2">
               {(
                 [
-                  ["spotlight", "Subject spotlight", "Dim everything but the subject"],
+                  ["spotlight", "Subject spotlight", "Dim everything but the AI-tracked subject"],
                   ["bg_blur", "Background blur", "Cinematic depth behind the subject"],
-                  ["trails", "Motion trails", "Echoes of the subject in motion"],
                 ] as const
               ).map(([k, label, sub]) => (
                 <div key={k} className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs text-neutral-500">{label}</p>
-                    <p className="text-[10px] text-neutral-700">{sub}</p>
+                    <p className="text-xs text-neutral-300">{label}</p>
+                    <p className="text-[10px] text-neutral-600">{sub}</p>
                   </div>
-                  <Switch on={false} disabled />
+                  <Switch
+                    on={!!effects[k]}
+                    onChange={(v) => saveEffects({ [k]: v })}
+                  />
                 </div>
               ))}
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs text-neutral-500">Motion trails</p>
+                  <p className="text-[10px] text-neutral-700">
+                    Echoes of the subject in motion
+                  </p>
+                </div>
+                <Switch on={false} disabled />
+              </div>
             </div>
             <p className="mt-2 text-[10px] leading-relaxed text-neutral-600">
-              Unlocks when your SAM 3 GPU service returns masks (spec in
-              docs/10).
+              Spotlight/blur follow the SAM 3 tracked subject (needs your
+              GPU tunnel up at render time). Trails unlock when the
+              service returns pixel masks (spec in docs/10).
             </p>
           </div>
         </div>

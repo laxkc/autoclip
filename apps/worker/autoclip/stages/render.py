@@ -185,6 +185,49 @@ def punch_times_from_signals(lib: VideoLibrary, start: float,
     return out
 
 
+MASK_FPS = 8
+
+
+def _write_mask_seq(boxes: list, duration: float, out) -> str:
+    """Grayscale PNG sequence (white feathered ellipse on black) that
+    follows the tracked subject — the alphamerge mask for the SAM3
+    box-driven effects. Boxes are (t_rel, cx, cy, w, h) normalized."""
+    import shutil
+
+    import numpy as np
+    from PIL import Image
+
+    mask_dir = out.parent / f".masks_{out.stem}"
+    shutil.rmtree(mask_dir, ignore_errors=True)
+    mask_dir.mkdir(parents=True)
+
+    W, H = 640, 360
+    yy, xx = np.mgrid[0:H, 0:W]
+    xs, ys = xx / W, yy / H
+    boxes = sorted(boxes)
+
+    def box_at(t: float):
+        if t <= boxes[0][0]:
+            return boxes[0][1:]
+        for a, b in zip(boxes, boxes[1:]):
+            if a[0] <= t <= b[0]:
+                f = (t - a[0]) / max(b[0] - a[0], 1e-6)
+                return tuple(pa + f * (pb - pa)
+                             for pa, pb in zip(a[1:], b[1:]))
+        return boxes[-1][1:]
+
+    n = int(duration * MASK_FPS) + 2
+    for fi in range(n):
+        cx, cy, bw, bh = box_at(fi / MASK_FPS)
+        a = max(bw / 2 * 1.5, 0.06)   # padded semi-axes + feather floor
+        b = max(bh / 2 * 1.5, 0.06)
+        d = ((xs - cx) / a) ** 2 + ((ys - cy) / b) ** 2
+        alpha = np.clip((1.6 - d) / 0.6, 0.0, 1.0)  # soft feather band
+        img = (alpha * 255).astype(np.uint8)
+        Image.fromarray(img, "L").save(mask_dir / f"{fi:04d}.png")
+    return str(mask_dir)
+
+
 def _render_segment(lib: VideoLibrary, transcript: Transcript,
                     start: float, end: float, out: Path, hook: str,
                     crop_x_offset: int = 0, layout: str = "crop",
@@ -261,6 +304,32 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
     if not is_complex:
         graph = f"[0:v]{graph}"  # unify: everything is a complex graph now
 
+    # SAM3 mask effects (docs/13 Pillar B, box-driven): a feathered
+    # ellipse follows the tracked subject; background is blurred and/or
+    # dimmed, subject stays untouched. Upgrades to pixel-perfect masks
+    # when the GPU service implements them (spec in docs/10).
+    mask_dir = None
+    if effects.get("spotlight") or effects.get("bg_blur"):
+        from .. import sam3
+        boxes = sam3.subject_boxes(lib, meta, start, end)
+        if boxes:
+            mask_dir = _write_mask_seq(boxes, duration, out)
+    if mask_dir:
+        mi = 2 if music else 1
+        chain = ""
+        if effects.get("bg_blur"):
+            chain += "boxblur=20:2,"
+        if effects.get("spotlight"):
+            chain += "lutyuv=y=val*0.45,"
+        prefix = (
+            f"[0:v]split=2[fx_a][fx_b];"
+            f"[fx_b]{chain.rstrip(',')}[fx_bg];"
+            f"[{mi}:v]scale={meta.width}:{meta.height},format=gray[fx_m];"
+            f"[fx_a][fx_m]alphamerge[fx_fg];"
+            f"[fx_bg][fx_fg]overlay[vfx];"
+        )
+        graph = prefix + graph.replace("[0:v]", "[vfx]", 1)
+
     def cmd(encoder: str) -> list[str]:
         video_opts = (["-c:v", encoder, "-b:v", config.RENDER_BITRATE]
                       if encoder == "h264_videotoolbox"
@@ -270,6 +339,9 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
                   "-i", str(lib.source)]
         if music:
             inputs += ["-stream_loop", "-1", "-i", str(music)]
+        if mask_dir:
+            inputs += ["-framerate", str(MASK_FPS),
+                       "-i", f"{mask_dir}/%04d.png"]
         full = (graph if graph.endswith("[v]") else graph + "[v]") + agraph
         maps = ["-map", "[v]"]
         audio_opts: list[str] = ["-an"]
@@ -287,6 +359,10 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
         _run_ffmpeg(cmd(config.VIDEO_ENCODER))
     except RuntimeError:
         _run_ffmpeg(cmd("libx264"))
+    finally:
+        if mask_dir:
+            import shutil
+            shutil.rmtree(mask_dir, ignore_errors=True)
     return layout
 
 

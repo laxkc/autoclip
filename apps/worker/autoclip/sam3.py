@@ -235,3 +235,35 @@ def crop_cx(lib: VideoLibrary, start: float, end: float) -> Optional[float]:
             best_overlap = overlap
             best = w.get("cx")
     return best
+
+
+def subject_boxes(lib: VideoLibrary, meta, start: float,
+                  end: float) -> "Optional[list[tuple]]":
+    """Tracked primary-subject boxes for the mask effects (docs/13
+    Pillar B). Returns [(t_rel, cx, cy, w, h)] normalized, or None when
+    the service is down / nothing tracks — effects skip gracefully."""
+    if not available():
+        return None
+    vid = ensure_video(lib, meta)
+    if not vid:
+        return None
+    prompts = ["person"]
+    try:
+        prof = lib.read_json(lib.video_profile)
+        prompts = (prof.get("visual_subjects") or prompts)[:4]
+    except Exception:
+        pass
+    tracks = track(vid, start, end, prompts) or {}
+    best, best_score = None, 0.0
+    for insts in tracks.values():
+        for inst in insts:
+            frames = inst.get("frames") or []
+            if len(frames) < 3:
+                continue
+            area = sum(f["box"][2] * f["box"][3] for f in frames) / len(frames)
+            score = len(frames) * area
+            if score > best_score:
+                best, best_score = frames, score
+    if not best:
+        return None
+    return [(f["t"] - start, *f["box"]) for f in best]

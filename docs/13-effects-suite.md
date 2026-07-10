@@ -38,14 +38,19 @@ fail a render.
 - **Denoise**: `afftdn` ahead of loudnorm.
 - **Animated hook**: pop-in scale + fade via ASS `\t`/`\fad`.
 
-## Pillar B — SAM 3 mask effects (GATED: server masks needed)
+## Pillar B — SAM 3 subject effects (box-driven, shipped 2026-07-10)
 
-Probed 2026-07-10: the user's service accepts `masks: true` but returns
-boxes only. Spotlight / background-blur / motion-trails ship as disabled
-toggles until the service implements masks (spec added to docs/10).
-Composite plan once available: 4fps RLE masks → PNG alpha sequence →
-ffmpeg `alphamerge`/`overlay` (bg desaturated or blurred; trails = lagged
-mask overlays at decaying opacity).
+Re-probed: the service still returns boxes only (`masks: true` accepted,
+no mask field). **Spotlight and background-blur ship anyway**, driven by
+tracked boxes: `sam3.subject_boxes` picks the strongest instance
+(frames x mean area, prompts from the profile's visual_subjects), render
+writes an 8fps grayscale PNG sequence — a feathered ellipse (1.5x padded
+axes, soft band) lerped between tracked boxes — and composites
+`split -> boxblur/lutyuv(y*0.45) bg -> alphamerge -> overlay` ahead of
+the layout graph. Degrades to a no-op when the tunnel is down or nothing
+tracks. Motion trails stay gated on true pixel masks (spec in docs/10);
+when masks land, the PNG sequence just switches from ellipses to RLE
+decodes — the compositing pipeline is already in place.
 
 ## Pillar C — Translated captions (shipped)
 
