@@ -449,6 +449,13 @@ def clip_translations(clip_id: int, lang: str):
     return {"texts": out}
 
 
+@app.get("/templates")
+def list_templates():
+    """Style templates (docs/07 12a) — built-ins + user brand kit."""
+    from . import templates
+    return templates.load()
+
+
 @app.get("/videos/{video_id}/watermark")
 def get_watermark(video_id: str):
     """Warn-only watermark detection (docs/07 Phase 11). Computes and
@@ -852,6 +859,17 @@ def clip_feedback(clip_id: int, body: FeedbackIn):
         if body.decision == "rejected":
             clip.status = "rejected"
         elif body.decision == "edited" and body.edit_delta:
+            if body.edit_delta.get("template"):
+                from . import templates
+                tpl = templates.apply(body.edit_delta["template"])
+                if tpl:  # a template tap applies the whole bundle
+                    clip.template = body.edit_delta["template"]
+                    clip.layout = tpl["layout"]
+                    clip.caption_style = tpl["caption_style"]
+                    clip.effects = _json.dumps(tpl["effects"])
+            elif any(k in body.edit_delta for k in
+                     ("layout", "caption_style", "effects")):
+                clip.template = "custom"  # manual tweak leaves the template
             clip.start_time = float(body.edit_delta.get("start_time", clip.start_time))
             clip.end_time = float(body.edit_delta.get("end_time", clip.end_time))
             clip.hook = body.edit_delta.get("hook", clip.hook)

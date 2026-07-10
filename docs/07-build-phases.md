@@ -123,7 +123,24 @@ rendered compilations/series as weekly anchors, unrendered clips flagged
 with what to render first; buttons on the Content Lines page. Phase 7
 complete — the Content Production Brain (docs/09) is fully shipped.
 
-## Phase 11 — Watermark detection (warn-only)  ◀ CURRENT
+## Phase 12 — Templates + Style redesign + SAM3 pack v2  ◀ CURRENT
+
+12a Templates: one named look = layout+captions+music+effects bundle.
+Built-ins (hormozi/podcast/cinematic/spotlight-doc/chaos/clean) seeded to
+~/AutoClip/templates.json (user-editable brand kit); clips.template
+column; code heuristic assigns a starting template per clip from its
+content line; editing a control flips to custom. GET /templates; feedback
+accepts template and applies the bundle server-side.
+12b Style tab redesign: visual template gallery (mini previews on the
+clip's own thumbnail) first, existing controls in a collapsed Customize
+accordion; template tag on rows + canvas badge.
+12c SAM3 pack v2: subject-follow reframe (lerped crop x from tracked
+boxes), subject-centered punches, caption placement avoiding the subject,
+track-in intro. All degrade gracefully without the tunnel.
+**Accept when:** template tap restyles a render end-to-end (frame
+verified), gallery live in UI, subject-follow verified smooth, E2E green.
+
+## Phase 11 — Watermark detection (warn-only)
 
 Detect static logos/watermarks in the source so the user knows exported
 clips will carry them. HARD RULE: detection + warning ONLY — we never
