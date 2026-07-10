@@ -373,6 +373,16 @@ export default function VideoPage({
                             onDone={refresh}
                           />
                         ) : null}
+                        {group.some((c) => c.render_path) && (
+                          <a
+                            href={`/api/videos/${id}/lines/${type}/zip`}
+                            title="Download all rendered clips in this line (bit-identical files, zero re-encoding)"
+                            className="ml-auto rounded-md border border-neutral-700 px-2.5 py-0.5 text-xs text-neutral-300 transition-colors hover:border-amber-500 hover:text-amber-300"
+                          >
+                            ⬇ all (
+                            {group.filter((c) => c.render_path).length})
+                          </a>
+                        )}
                       </h3>
                       {plans
                         .filter((p) => p.category_slug === type)

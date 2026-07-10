@@ -68,7 +68,8 @@ SAM3_SPEECH_COVERAGE_MAX = 0.25  # visual layer engages below this
 # --- render (docs/03 stage 8) ---
 RENDER_WIDTH = 1080
 RENDER_HEIGHT = 1920
-RENDER_BITRATE = "8M"
+RENDER_BITRATE = "12M"   # 1080x1920@30 headroom — platforms re-encode anyway
+LIBX264_CRF = "18"       # visually lossless fallback encoder setting
 VIDEO_ENCODER = "h264_videotoolbox"  # falls back to libx264 if unavailable
 HOOK_OVERLAY_SEC = 2.5
 LOUDNORM = "loudnorm=I=-16:TP=-1.5:LRA=11"

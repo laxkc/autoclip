@@ -250,13 +250,45 @@ def _label_of(clip: db.Clip) -> str:
     return clip.clip_type.replace("-", " ").replace("_", " ").title()
 
 
+def _zip_response(files: list[Path], name: str):
+    """ZIP_STORED = no recompression — the MP4s inside are bit-identical
+    to the rendered files (zero quality loss on download)."""
+    import tempfile
+    import zipfile
+
+    if not files:
+        raise HTTPException(404, "no rendered clips in this selection")
+    tmp = tempfile.NamedTemporaryFile(
+        suffix=".zip", delete=False, dir=str(config.AUTOCLIP_HOME))
+    with zipfile.ZipFile(tmp.name, "w", zipfile.ZIP_STORED) as zf:
+        for f in files:
+            zf.write(f, arcname=f.name)
+    return FileResponse(tmp.name, media_type="application/zip", filename=name)
+
+
+@app.get("/videos/{video_id}/lines/{slug}/zip")
+def line_zip(video_id: str, slug: str):
+    """Download every rendered clip in ONE content line of ONE video."""
+    s = db.session()
+    try:
+        _video_or_404(s, video_id)
+        clips = s.execute(
+            select(db.Clip).where(
+                db.Clip.video_id == video_id,
+                db.Clip.clip_type == slug,
+                db.Clip.render_path.is_not(None))
+            .order_by(db.Clip.score.desc())).scalars().all()
+    finally:
+        s.close()
+    files = [Path(c.render_path) for c in clips
+             if c.render_path and Path(c.render_path).exists()]
+    return _zip_response(files, f"autoclip_{video_id}_{slug}.zip")
+
+
 @app.get("/exports/zip")
 def exports_zip(category: Optional[str] = None, label: Optional[str] = None):
     """Zip of rendered clips — filter by category slug or display label
     ('download all Funny fails')."""
-    import tempfile
-    import zipfile
-
     s = db.session()
     try:
         q = select(db.Clip).where(db.Clip.render_path.is_not(None))
@@ -269,15 +301,7 @@ def exports_zip(category: Optional[str] = None, label: Optional[str] = None):
         s.close()
     files = [Path(c.render_path) for c in clips
              if c.render_path and Path(c.render_path).exists()]
-    if not files:
-        raise HTTPException(404, "no rendered clips in this selection")
-    tmp = tempfile.NamedTemporaryFile(
-        suffix=".zip", delete=False, dir=str(config.AUTOCLIP_HOME))
-    with zipfile.ZipFile(tmp.name, "w", zipfile.ZIP_STORED) as zf:
-        for f in files:
-            zf.write(f, arcname=f.name)
-    name = f"autoclip_{category or 'all'}.zip"
-    return FileResponse(tmp.name, media_type="application/zip", filename=name)
+    return _zip_response(files, f"autoclip_{label or category or 'all'}.zip")
 
 
 @app.get("/videos/{video_id}")

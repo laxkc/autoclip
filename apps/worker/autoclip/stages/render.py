@@ -59,8 +59,10 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
     w, h = config.RENDER_WIDTH, config.RENDER_HEIGHT
     # escape for filtergraph: ' and : inside the ass path
     ass_arg = str(ass_path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    # lanczos: sharpest practical scaler — 720p sources upscale 2.7x to
+    # reach 1080x1920, so scaler quality is where detail lives or dies
     vf = (
-        f"scale={w}:{h}:force_original_aspect_ratio=increase,"
+        f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
         f"crop={w}:{h}:x=(iw-ow)/2+{crop_x_offset}:y=(ih-oh)/2,"
         f"ass='{ass_arg}'"
     )
@@ -68,7 +70,8 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
     def cmd(encoder: str) -> list[str]:
         video_opts = (["-c:v", encoder, "-b:v", config.RENDER_BITRATE]
                       if encoder == "h264_videotoolbox"
-                      else ["-c:v", encoder, "-crf", "20", "-preset", "fast"])
+                      else ["-c:v", encoder, "-crf", config.LIBX264_CRF,
+                            "-preset", "slow"])
         ffmpeg_bin, _ = config.ffmpeg_paths()
         return [
             ffmpeg_bin, "-y", "-v", "error",
