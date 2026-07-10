@@ -169,6 +169,48 @@ def _validate(raw: list, candidates: list[Candidate]) -> tuple[list[ClipVerdict]
     return list(verdicts.values()), errors
 
 
+LANG_NAMES = {"es": "Spanish", "fr": "French", "de": "German",
+              "pt": "Portuguese", "hi": "Hindi", "ja": "Japanese"}
+
+
+def translate_captions(lib: VideoLibrary, key: str, texts: list[str],
+                       lang: str) -> "list[str] | None":
+    """Batch-translate caption groups for one clip (docs/13), cached in
+    translations.json. Returns None on failure — render falls back to the
+    original language."""
+    import json
+
+    cache_path = lib.root / "translations.json"
+    cache = (json.loads(cache_path.read_text())
+             if cache_path.exists() else {})
+    ck = f"{key}|{lang}"
+    if ck in cache:
+        return cache[ck]
+    if not texts:
+        return []
+
+    numbered = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(texts))
+    prompt = f"""Translate these short-form video caption fragments to {LANG_NAMES.get(lang, lang)}. They are consecutive fragments of ONE spoken passage — keep continuity, keep each translation roughly as short as its source (they appear on screen one at a time), keep names/numbers as-is.
+
+FRAGMENTS
+{numbered}
+
+OUTPUT
+Respond with ONLY a JSON array of {len(texts)} translated strings, same order."""
+    for attempt in range(config.CLAUDE_MAX_RETRIES + 1):
+        try:
+            reply = claude_code.ask(prompt)
+            out = claude_code.extract_json_array(reply)
+            if len(out) >= len(texts) * 0.8:
+                result = [str(x) for x in out[:len(texts)]]
+                cache[ck] = result
+                cache_path.write_text(json.dumps(cache, indent=2))
+                return result
+        except claude_code.ClaudeCodeError as e:
+            log.warning("translate attempt %d failed: %s", attempt + 1, e)
+    return None
+
+
 def regenerate_hook(meta: VideoMeta, clip_type: str, current_hook: str,
                     transcript_excerpt: str, style_note: str = "") -> str:
     """One small Claude call for the review UI's ↻ button (docs/04)."""

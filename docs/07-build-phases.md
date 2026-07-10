@@ -123,13 +123,27 @@ rendered compilations/series as weekly anchors, unrendered clips flagged
 with what to render first; buttons on the Content Lines page. Phase 7
 complete — the Content Production Brain (docs/09) is fully shipped.
 
-## Phase 10 — Effects & audio suite  ◀ CURRENT (design: docs/13)
+## Phase 10 — Effects & audio suite  (design: docs/13)
 
 Music bed + smart ducking, punch-zooms at audio spikes, denoise, animated
 hooks, translated captions, compilation xfade transitions; SAM3 mask
 effects gated on server masks (spec in docs/10).
 **Accept when:** music+punch render verified on real footage, translated
 captions frame-verified, E2E green.
+**✅ ACCEPTED 2026-07-10:** all four pillars verified on real footage —
+music-only path proven on a silent-source clip (output carries the bed,
+mean -15 dB); speech+music ducking graph renders (afftdn → loudnorm →
+asplit → sidechaincompress → amix+limiter); punch-zoom frame-verified
+(visible 1.13x punch at an audio-spike moment vs 1s earlier); Spanish
+captions frame-verified and cached in translations.json; plan renders use
+xfade+acrossfade (duration arithmetic confirmed: 36.0s of beats → 35.6s)
+with concat fallback proven on silent segments. Effects UI in the Style
+tab round-trips music/punch/caption-lang via POST feedback; mask effects
+(spotlight/bg-blur/trails) ship disabled until the SAM3 service returns
+masks. Bugs found by testing: a function-local `import json` placed after
+its first use made the effects feedback branch raise UnboundLocalError
+(silent 500); the ducking graph consumed [sp] twice — ffmpeg filter pads
+are single-consumer, fixed with asplit.
 
 ## Phase 9 — UI design system  ◀ CURRENT (design: docs/12)
 

@@ -775,6 +775,7 @@ class FeedbackIn(BaseModel):
 def clip_feedback(clip_id: int, body: FeedbackIn):
     if body.decision not in {"approved", "rejected", "edited"}:
         raise HTTPException(422, "decision must be approved|rejected|edited")
+    import json as _json
     s = db.session()
     try:
         clip = s.get(db.Clip, clip_id)
@@ -793,7 +794,14 @@ def clip_feedback(clip_id: int, body: FeedbackIn):
             if body.edit_delta.get("caption_style") in (
                     "hormozi", "karaoke", "minimal"):
                 clip.caption_style = body.edit_delta["caption_style"]
-        import json as _json
+            if isinstance(body.edit_delta.get("effects"), dict):
+                fx = body.edit_delta["effects"]
+                allowed = {"music", "punch_zoom", "caption_lang",
+                           "spotlight", "bg_blur", "trails"}
+                current = _json.loads(clip.effects or "{}")
+                current.update({k: v for k, v in fx.items()
+                                if k in allowed})
+                clip.effects = _json.dumps(current)
         s.add(db.Feedback(clip_id=clip_id, decision=body.decision,
                           edit_delta=_json.dumps(body.edit_delta)))
         s.commit()

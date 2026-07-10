@@ -44,6 +44,14 @@ export type Clip = {
   category_label: string;
   layout: "crop" | "blur" | "headline" | "stack";
   caption_style: "hormozi" | "karaoke" | "minimal";
+  effects: {
+    music?: string;
+    punch_zoom?: boolean;
+    caption_lang?: string | null;
+    spotlight?: boolean;
+    bg_blur?: boolean;
+    trails?: boolean;
+  };
   score: number;
   score_breakdown: Record<string, number>;
   hook: string;

@@ -70,6 +70,7 @@ class Clip(Base):
     category_label: Mapped[str] = mapped_column(String, default="")
     layout: Mapped[str] = mapped_column(String, default="crop")
     caption_style: Mapped[str] = mapped_column(String, default="hormozi")
+    effects: Mapped[str] = mapped_column(Text, default="{}")
     score: Mapped[float] = mapped_column(Float, default=0.0)
     score_breakdown: Mapped[str] = mapped_column(Text, default="{}")
     hook: Mapped[str] = mapped_column(Text, default="")
@@ -150,6 +151,9 @@ def _migrate(engine) -> None:
             conn.execute(text(
                 "ALTER TABLE clips ADD COLUMN caption_style TEXT "
                 "DEFAULT 'hormozi'"))
+        if "effects" not in cols:
+            conn.execute(text(
+                "ALTER TABLE clips ADD COLUMN effects TEXT DEFAULT '{}'"))
 
 
 def session() -> Session:
@@ -175,6 +179,7 @@ def clip_to_dict(c: Clip) -> dict:
         "start_time": c.start_time, "end_time": c.end_time,
         "clip_type": c.clip_type, "category_label": c.category_label,
         "layout": c.layout, "caption_style": c.caption_style,
+        "effects": json.loads(c.effects or "{}"),
         "score": c.score,
         "score_breakdown": json.loads(c.score_breakdown or "{}"),
         "hook": c.hook, "caption": c.caption,

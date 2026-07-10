@@ -55,6 +55,7 @@ export default function ClipDetail({
   const [end, setEnd] = useState(clip.end_time);
   const [layout, setLayout] = useState(clip.layout || "crop");
   const [capStyle, setCapStyle] = useState(clip.caption_style || "hormozi");
+  const [effects, setEffects] = useState(clip.effects || {});
   const [busy, setBusy] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const toast = useToast();
@@ -72,6 +73,7 @@ export default function ClipDetail({
     setEnd(clip.end_time);
     setLayout(clip.layout || "crop");
     setCapStyle(clip.caption_style || "hormozi");
+    setEffects(clip.effects || {});
     setConfirmDelete(false);
     setPlaying(false);
     setNow(clip.start_time);
@@ -262,6 +264,17 @@ export default function ClipDetail({
     setLayout(l);
     try {
       await api.feedback(clip.id, "edited", { layout: l });
+      onChanged();
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  };
+
+  const saveEffects = async (delta: Partial<Clip["effects"]>) => {
+    const next = { ...effects, ...delta };
+    setEffects(next);
+    try {
+      await api.feedback(clip.id, "edited", { effects: next });
       onChanged();
     } catch (e) {
       toast(String(e), "err");
@@ -557,6 +570,70 @@ export default function ClipDetail({
                   {cs}
                 </button>
               ))}
+            </div>
+          </div>
+          <div>
+            <span className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+              Effects
+            </span>
+            <div className="mt-1.5 space-y-2">
+              <label className="flex items-center justify-between text-xs text-neutral-300">
+                Music bed
+                <select
+                  value={effects.music || "off"}
+                  onChange={(e) => saveEffects({ music: e.target.value })}
+                  className="rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs"
+                >
+                  {["off", "chill", "upbeat", "tense", "emotional"].map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center justify-between text-xs text-neutral-300">
+                Punch zooms at audio spikes
+                <input
+                  type="checkbox"
+                  checked={!!effects.punch_zoom}
+                  onChange={(e) => saveEffects({ punch_zoom: e.target.checked })}
+                />
+              </label>
+              <label className="flex items-center justify-between text-xs text-neutral-300">
+                Caption language
+                <select
+                  value={effects.caption_lang || ""}
+                  onChange={(e) =>
+                    saveEffects({ caption_lang: e.target.value || null })
+                  }
+                  className="rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs"
+                >
+                  <option value="">original</option>
+                  {["es", "fr", "de", "pt", "hi", "ja"].map((l) => (
+                    <option key={l} value={l}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {(["spotlight", "bg_blur", "trails"] as const).map((k) => (
+                <label
+                  key={k}
+                  title="Needs mask support on your SAM3 GPU service (spec in docs/10)"
+                  className="flex items-center justify-between text-xs text-neutral-600"
+                >
+                  {k === "spotlight"
+                    ? "Subject spotlight"
+                    : k === "bg_blur"
+                      ? "Background blur"
+                      : "Motion trails"}{" "}
+                  · needs GPU masks
+                  <input type="checkbox" disabled checked={false} />
+                </label>
+              ))}
+              <p className="text-[10px] leading-relaxed text-neutral-600">
+                Music: drop royalty-free files in ~/AutoClip/music/&lt;mood&gt;/
+              </p>
             </div>
           </div>
           {clip.render_path &&

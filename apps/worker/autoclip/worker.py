@@ -48,6 +48,22 @@ def _download_youtube(url: str, video_id: str) -> Path:
     return out
 
 
+def default_effects(slug: str, label: str) -> dict:
+    """Code heuristic (docs/13): sensible per-line effect defaults —
+    action/funny lines get punch zooms; emotional/cute get a music bed
+    (only takes effect if the user has files in ~/AutoClip/music/)."""
+    text = f"{slug} {label}".lower()
+    fx: dict = {"music": "off", "punch_zoom": False}
+    if any(w in text for w in ("action", "funny", "chaos", "fail",
+                               "peril", "danger", "goal", "clutch")):
+        fx["punch_zoom"] = True
+        fx["music"] = "upbeat"
+    elif any(w in text for w in ("emotional", "cute", "heart", "bond",
+                                 "quiet", "story")):
+        fx["music"] = "emotional"
+    return fx
+
+
 def _run_process_job(s, job: db.Job) -> None:
     video = s.get(db.Video, job.video_id)
     p = job.params or {}
@@ -104,6 +120,7 @@ def _run_process_job(s, job: db.Job) -> None:
             start_time=round(start, 2), end_time=round(end, 2),
             clip_type=v.clip_type, category_label=v.clip_label,
             layout=v.layout, score=v.score,
+            effects=json.dumps(default_effects(v.clip_type, v.clip_label)),
             score_breakdown=v.breakdown.model_dump_json() if v.breakdown else "{}",
             hook=v.hook, caption=v.caption,
             title_suggestion=v.title_suggestion, reason=v.reason,
@@ -164,7 +181,8 @@ def _run_render_plan_job(s, job: db.Job) -> None:
     clips_by_id = {
         c.id: {"start_time": c.start_time, "end_time": c.end_time,
                "hook": c.hook, "layout": c.layout or "crop",
-               "caption_style": c.caption_style or ""}
+               "caption_style": c.caption_style or "",
+               "effects": json.loads(c.effects or "{}")}
         for c in s.query(db.Clip).filter(db.Clip.video_id == video.id)
     }
     job.stage = "render"
@@ -292,6 +310,7 @@ def _run_render_job(s, job: db.Job) -> None:
         clip.start_time, clip.end_time, index=clip.id,
         crop_x_offset=crop_x, layout=clip.layout or "crop",
         caption_style=clip.caption_style or "",
+        effects=json.loads(clip.effects or "{}"),
     )
     clip.render_path = path
     clip.status = "exported"

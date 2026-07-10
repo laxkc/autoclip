@@ -76,6 +76,45 @@ def _keyword_index(group: list[Word]) -> int:
     return max(range(len(group)), key=lambda i: len(group[i].word))
 
 
+def caption_groups(transcript: Transcript, clip_start: float,
+                   clip_end: float, caption_style: str) -> list[list[Word]]:
+    """The display groups a clip's captions are built from — exposed so
+    translation (docs/13) can map one translated string per group."""
+    words = [
+        w for seg in transcript.segments for w in seg.words
+        if w.start >= clip_start - 0.2 and w.end <= clip_end + 0.2
+    ]
+    per = 2 if caption_style == "hormozi" else 4 if caption_style == "minimal" else 3
+    return _groups(words, per)
+
+
+def _translated_events(groups: list[list[Word]], translations: list[str],
+                       clip_start: float, caption_style: str
+                       ) -> list[tuple[float, float, str]]:
+    """Group-timed translated captions (karaoke timing does not survive
+    translation); keyword emphasis stays on the longest word."""
+    events = []
+    for gi, group in enumerate(groups):
+        if gi >= len(translations) or not group:
+            break
+        text = translations[gi].strip()
+        if not text:
+            continue
+        tokens = text.split()
+        ki = max(range(len(tokens)), key=lambda i: len(tokens[i]))
+        colour = EMPHASIS_COLOURS[gi % len(EMPHASIS_COLOURS)]
+        parts = []
+        for i, tok in enumerate(tokens):
+            tok = _escape(tok.upper() if caption_style == "hormozi" else tok)
+            if i == ki and caption_style in ("hormozi", "minimal"):
+                parts.append(f"{{\\c{colour}}}{tok}{{\\c&H00FFFFFF&}}")
+            else:
+                parts.append(tok)
+        events.append((group[0].start - clip_start,
+                       group[-1].end - clip_start, " ".join(parts)))
+    return events
+
+
 def _caption_events(words: list[Word], clip_start: float,
                     caption_style: str) -> list[tuple[float, float, str]]:
     """(start, end, ass_text) per display group, per style."""
@@ -139,7 +178,8 @@ def _caption_style_line(caption_style: str, align: int, margin: int) -> str:
 
 def build_ass(transcript: Transcript, clip_start: float, clip_end: float,
               hook: str, layout: str = "crop",
-              caption_style: str = "hormozi") -> str:
+              caption_style: str = "hormozi",
+              translations: "list[str] | None" = None) -> str:
     """ASS content for one clip; timestamps relative to the trimmed clip."""
     pos = LAYOUT_POS.get(layout, LAYOUT_POS["crop"])
     events: list[str] = []
@@ -147,17 +187,25 @@ def build_ass(transcript: Transcript, clip_start: float, clip_end: float,
     if hook:
         hook_end = (clip_end - clip_start if pos["hook_persists"]
                     else config.HOOK_OVERLAY_SEC)
+        # animated entrance: fade + pop-in scale (docs/13)
+        anim = "{\\fad(150,0)\\fscx70\\fscy70\\t(0,160,\\fscx100\\fscy100)}"
         events.append(
             f"Dialogue: 1,{_ts(0)},{_ts(hook_end)},Hook,,0,0,0,,"
-            f"{_escape(hook.upper())}"
+            f"{anim}{_escape(hook.upper())}"
         )
 
-    clip_words = [
-        w for seg in transcript.segments for w in seg.words
-        if w.start >= clip_start - 0.2 and w.end <= clip_end + 0.2
-    ]
-    for start, end, text in _caption_events(clip_words, clip_start,
-                                            caption_style):
+    if translations is not None:
+        groups = caption_groups(transcript, clip_start, clip_end,
+                                caption_style)
+        cap_events = _translated_events(groups, translations, clip_start,
+                                        caption_style)
+    else:
+        clip_words = [
+            w for seg in transcript.segments for w in seg.words
+            if w.start >= clip_start - 0.2 and w.end <= clip_end + 0.2
+        ]
+        cap_events = _caption_events(clip_words, clip_start, caption_style)
+    for start, end, text in cap_events:
         events.append(
             f"Dialogue: 0,{_ts(start)},{_ts(end)},Caption,,0,0,0,,{text}")
 

@@ -77,6 +77,17 @@ MOTION_ZOOM = os.environ.get("AUTOCLIP_ZOOM", "1") != "0"   # subtle 1.0->1.06
 PROGRESS_BAR = os.environ.get("AUTOCLIP_PROGRESS", "1") != "0"
 LOUDNORM = "loudnorm=I=-16:TP=-1.5:LRA=11"
 
+# --- effects & audio suite (docs/13, Phase 10) ---
+MUSIC_DIR = AUTOCLIP_HOME / "music"   # user-supplied royalty-free files
+MUSIC_MOODS = ["chill", "upbeat", "tense", "emotional"]
+MUSIC_VOLUME = 0.22
+PUNCH_ZOOM = 0.13     # punch strength added to zoom factor
+PUNCH_SEC = 0.35
+PUNCH_MAX = 4
+PUNCH_SPIKE_MIN = 0.6
+PLAN_XFADE_SEC = 0.25
+CAPTION_LANGS = ["es", "fr", "de", "pt", "hi", "ja"]
+
 SETTINGS_PATH = AUTOCLIP_HOME / "settings.json"
 
 

@@ -83,7 +83,9 @@ def _two_person_centers(lib: VideoLibrary, start: float,
 
 def _layout_graph(layout: str, meta: VideoMeta, lib: VideoLibrary,
                   start: float, end: float, crop_x_offset: int,
-                  ass_arg: str) -> tuple[str, str, bool]:
+                  ass_arg: str,
+                  punch_times: "list[float] | None" = None
+                  ) -> tuple[str, str, bool]:
     """(filter string, effective layout, is_complex) per docs/11."""
     w, h = config.RENDER_WIDTH, config.RENDER_HEIGHT
 
@@ -125,13 +127,23 @@ def _layout_graph(layout: str, meta: VideoMeta, lib: VideoLibrary,
         )
         return graph, "headline", True
 
-    # default: subject-tracked full-bleed crop (+ subtle motion zoom —
-    # constant slow push-in, the retention mechanic pro editors default to)
-    frames = max(1, int((end - start) * 30))
-    zoom = (f"zoompan=z='min(1+0.06*on/{frames},1.06)'"
-            f":x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
-            f":d=1:s={w}x{h}:fps=30,"
-            if config.runtime_settings()["motion_zoom"] else "")
+    # default: subject-tracked full-bleed crop, plus motion: a subtle
+    # constant push-in and abrupt PUNCH zooms at audio spikes (docs/13) —
+    # implemented as a time-expression crop (crop supports t), which is
+    # sturdier than zoompan for real video
+    dur = max(0.1, end - start)
+    terms = []
+    if config.runtime_settings()["motion_zoom"]:
+        terms.append(f"0.06*min(t/{dur:.2f},1)")
+    for pt in (punch_times or [])[:config.PUNCH_MAX]:
+        terms.append(
+            f"{config.PUNCH_ZOOM}*between(t,{pt:.2f},{pt + config.PUNCH_SEC:.2f})")
+    zoom = ""
+    if terms:
+        f_expr = "1+" + "+".join(terms)
+        zoom = (f"crop=w='iw/({f_expr})':h='ih/({f_expr})'"
+                f":x='(iw-iw/({f_expr}))/2':y='(ih-ih/({f_expr}))/2',"
+                f"scale={w}:{h}:flags=lanczos,")
     vf = (
         f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
         f"crop={w}:{h}:x=(iw-ow)/2+{crop_x_offset}:y=(ih-oh)/2,"
@@ -140,10 +152,44 @@ def _layout_graph(layout: str, meta: VideoMeta, lib: VideoLibrary,
     return vf, "crop", False
 
 
+def _pick_music(mood: "str | None", seed: str) -> "Path | None":
+    """Deterministic pick from the user-supplied mood folder (docs/13)."""
+    if not mood or mood == "off":
+        return None
+    folder = config.MUSIC_DIR / mood
+    files = sorted(p for p in folder.glob("*")
+                   if p.suffix.lower() in (".mp3", ".m4a", ".wav", ".aac"))
+    if not files:
+        return None
+    return files[sum(ord(ch) for ch in seed) % len(files)]
+
+
+def punch_times_from_signals(lib: VideoLibrary, start: float,
+                             end: float) -> list[float]:
+    """Audio-spike moments inside the window (relative seconds) — where
+    the punch zooms land. Max PUNCH_MAX, ≥2s apart, none in the first 1s."""
+    if not lib.signals.exists():
+        return []
+    import json
+    cols = json.loads(lib.signals.read_text())["columns"]
+    spikes = cols.get("audio_spike", [])
+    out: list[float] = []
+    lo, hi = int(start) + 1, min(int(end), len(spikes))
+    for i in range(lo, hi):
+        if spikes[i] > config.PUNCH_SPIKE_MIN:
+            rel = i - start + 0.2
+            if all(abs(rel - o) >= 2.0 for o in out):
+                out.append(rel)
+            if len(out) >= config.PUNCH_MAX:
+                break
+    return out
+
+
 def _render_segment(lib: VideoLibrary, transcript: Transcript,
                     start: float, end: float, out: Path, hook: str,
                     crop_x_offset: int = 0, layout: str = "crop",
                     caption_style: str = "",
+                    effects: "dict | None" = None,
                     meta: "VideoMeta | None" = None) -> str:
     """Trim + layout framing (docs/11) + subtitles + loudnorm → one MP4.
     Identical encode settings across segments so concat can stream-copy.
@@ -151,17 +197,32 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
     from .audio import _has_audio_stream
 
     duration = end - start
+    effects = effects or {}
     caption_style = (caption_style
                      or config.runtime_settings()["caption_style_default"])
     if meta is None:
         meta = VideoMeta.model_validate(lib.read_json(lib.meta))
+
+    punch_times = (punch_times_from_signals(lib, start, end)
+                   if effects.get("punch_zoom") else [])
+
+    translations = None
+    lang = effects.get("caption_lang")
+    if lang:
+        from .. import subtitles as subs
+        from ..llm import adapter
+        groups = subs.caption_groups(transcript, start, end, caption_style)
+        texts = [" ".join(w.word for w in g) for g in groups]
+        translations = adapter.translate_captions(
+            lib, f"{start:.1f}-{end:.1f}", texts, lang)
 
     # the ass file must exist before graph construction; the stack
     # fallback may change layout, so build ass AFTER resolving it
     ass_path = out.with_suffix(".ass")
     ass_arg = str(ass_path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
     graph, layout, is_complex = _layout_graph(
-        layout, meta, lib, start, end, crop_x_offset, ass_arg)
+        layout, meta, lib, start, end, crop_x_offset, ass_arg,
+        punch_times=punch_times)
     if config.runtime_settings()["progress_bar"]:
         # animated progress bar along the bottom edge (pro package staple)
         bar = (f",drawbox=y=ih-10:x=0:h=10:"
@@ -170,26 +231,54 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
             "[v]", bar + "[v]", 1) if graph.endswith("[v]") else graph
     ass_path.write_text(
         subtitles.build_ass(transcript, start, end, hook, layout=layout,
-                            caption_style=caption_style))
+                            caption_style=caption_style,
+                            translations=translations))
 
     ffmpeg_bin, ffprobe_bin = config.ffmpeg_paths()
     has_audio = _has_audio_stream(ffprobe_bin, str(lib.source))
+    music = _pick_music(effects.get("music"), seed=out.name)
+
+    # audio graph (docs/13): denoise + loudnorm on speech; music bed
+    # ducked under speech via sidechaincompress
+    if has_audio and music:
+        agraph = (
+            f";[0:a]afftdn=nr=12,{config.LOUDNORM},"
+            f"asplit=2[sp][spkey]"
+            f";[1:a]volume={config.MUSIC_VOLUME}[mu]"
+            f";[mu][spkey]sidechaincompress=threshold=0.02:ratio=12"
+            f":attack=20:release=350[md]"
+            f";[sp][md]amix=inputs=2:duration=first:dropout_transition=3,"
+            f"alimiter=limit=0.95[aout]"
+        )
+    elif has_audio:
+        agraph = f";[0:a]afftdn=nr=12,{config.LOUDNORM}[aout]"
+    elif music:
+        agraph = (f";[1:a]volume={config.MUSIC_VOLUME},"
+                  f"atrim=duration={duration:.3f},{config.LOUDNORM}[aout]")
+    else:
+        agraph = ""
+
+    if not is_complex:
+        graph = f"[0:v]{graph}"  # unify: everything is a complex graph now
 
     def cmd(encoder: str) -> list[str]:
         video_opts = (["-c:v", encoder, "-b:v", config.RENDER_BITRATE]
                       if encoder == "h264_videotoolbox"
                       else ["-c:v", encoder, "-crf", config.LIBX264_CRF,
                             "-preset", "slow"])
-        filt = (["-filter_complex", graph, "-map", "[v]", "-map", "0:a?"]
-                if is_complex else ["-vf", graph])
-        audio_opts = (["-af", config.LOUDNORM, "-c:a", "aac",
-                       "-b:a", "192k", "-ar", "48000"]
-                      if has_audio else ["-an"])
+        inputs = ["-ss", f"{start:.3f}", "-t", f"{duration:.3f}",
+                  "-i", str(lib.source)]
+        if music:
+            inputs += ["-stream_loop", "-1", "-i", str(music)]
+        full = (graph if graph.endswith("[v]") else graph + "[v]") + agraph
+        maps = ["-map", "[v]"]
+        audio_opts: list[str] = ["-an"]
+        if agraph:
+            maps += ["-map", "[aout]"]
+            audio_opts = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
         return [
-            ffmpeg_bin, "-y", "-v", "error",
-            "-ss", f"{start:.3f}", "-t", f"{duration:.3f}",
-            "-i", str(lib.source),
-            *filt, *audio_opts, *video_opts,
+            ffmpeg_bin, "-y", "-v", "error", *inputs,
+            "-filter_complex", full, *maps, *audio_opts, *video_opts,
             "-r", "30", "-movflags", "+faststart",
             str(out),
         ]
@@ -204,7 +293,8 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
 def render_clip(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
                 verdict: ClipVerdict, start: float, end: float,
                 index: int, crop_x_offset: int = 0,
-                layout: str = "crop", caption_style: str = "") -> str:
+                layout: str = "crop", caption_style: str = "",
+                effects: "dict | None" = None) -> str:
     if meta.rights_status == "analysis_only":
         raise RightsError(
             "video is analysis_only — rendering and export are not permitted")
@@ -214,7 +304,8 @@ def render_clip(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
     out = lib.clips_dir / name
     layout = _render_segment(lib, transcript, start, end, out, verdict.hook,
                              crop_x_offset, layout=layout,
-                             caption_style=caption_style, meta=meta)
+                             caption_style=caption_style, effects=effects,
+                             meta=meta)
 
     sidecar = lib.clips_dir / f"clip_{index:02d}.json"
     sidecar.write_text(json.dumps({
@@ -271,6 +362,7 @@ def render_plan(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
         _render_segment(lib, transcript, start, end, seg_out, hook, crop_x,
                         layout=clip.get("layout", "crop"),
                         caption_style=clip.get("caption_style", ""),
+                        effects=clip.get("effects"),
                         meta=meta)
         seg_paths.append(seg_out)
 
@@ -287,19 +379,68 @@ def render_plan(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
             finals.append(str(final))
         return finals
 
-    # compilation: concat with stream copy (segments share encode params)
-    concat_list = lib.clips_dir / f"plan_{plan['id']}_concat.txt"
-    concat_list.write_text(
-        "".join(f"file '{p}'\n" for p in seg_paths))
+    # compilation: crossfade between beats (docs/13); falls back to
+    # hard-cut concat when xfade prerequisites fail
     out = lib.clips_dir / (
         f"plan_{plan['id']}_{_slug(plan['category_slug'])}_compilation.mp4")
-    _run_ffmpeg([
-        ffmpeg_bin, "-y", "-v", "error", "-f", "concat", "-safe", "0",
-        "-i", str(concat_list), "-c", "copy",
-        "-movflags", "+faststart", str(out),
-    ])
+    try:
+        _xfade_combine(seg_paths, out)
+    except RuntimeError:
+        concat_list = lib.clips_dir / f"plan_{plan['id']}_concat.txt"
+        concat_list.write_text(
+            "".join(f"file '{p}'\n" for p in seg_paths))
+        _run_ffmpeg([
+            ffmpeg_bin, "-y", "-v", "error", "-f", "concat", "-safe", "0",
+            "-i", str(concat_list), "-c", "copy",
+            "-movflags", "+faststart", str(out),
+        ])
+        concat_list.unlink(missing_ok=True)
     for p in seg_paths:
         p.unlink(missing_ok=True)
         p.with_suffix(".ass").unlink(missing_ok=True)
-    concat_list.unlink(missing_ok=True)
     return [str(out)]
+
+
+def _xfade_combine(segs: "list[Path]", out: Path) -> None:
+    """Crossfade N uniformly-encoded segments (video xfade + acrossfade)."""
+    import json as _json
+
+    ffmpeg_bin, ffprobe_bin = config.ffmpeg_paths()
+    if len(segs) < 2:
+        raise RuntimeError("nothing to crossfade")
+    durs = []
+    has_audio = True
+    for s in segs:
+        info = _json.loads(subprocess.run(
+            [ffprobe_bin, "-v", "error", "-print_format", "json",
+             "-show_format", "-show_streams", str(s)],
+            capture_output=True, text=True, check=True).stdout)
+        durs.append(float(info["format"]["duration"]))
+        if not any(st["codec_type"] == "audio" for st in info["streams"]):
+            has_audio = False
+    if not has_audio:
+        raise RuntimeError("silent segments — xfade audio chain impossible")
+
+    fd = config.PLAN_XFADE_SEC
+    vparts, aparts = [], []
+    voff = 0.0
+    vprev, aprev = "[0:v]", "[0:a]"
+    for i in range(1, len(segs)):
+        voff += durs[i - 1] - fd
+        vout = f"[v{i}]" if i < len(segs) - 1 else "[v]"
+        aout = f"[a{i}]" if i < len(segs) - 1 else "[aout]"
+        vparts.append(f"{vprev}[{i}:v]xfade=transition=fade"
+                      f":duration={fd}:offset={voff:.3f}{vout}")
+        aparts.append(f"{aprev}[{i}:a]acrossfade=d={fd}{aout}")
+        vprev, aprev = vout, aout
+    graph = ";".join(vparts + aparts)
+    inputs = []
+    for s in segs:
+        inputs += ["-i", str(s)]
+    _run_ffmpeg([
+        ffmpeg_bin, "-y", "-v", "error", *inputs,
+        "-filter_complex", graph, "-map", "[v]", "-map", "[aout]",
+        "-c:v", config.VIDEO_ENCODER, "-b:v", config.RENDER_BITRATE,
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+        "-r", "30", "-movflags", "+faststart", str(out),
+    ])
