@@ -1,0 +1,59 @@
+# 12 — UI Design System (Phase 9)
+
+Reference anatomy from the tools creators already trust: Opus Clip pairs
+every clip with a **virality-score ring** and organizes editing into
+labeled caption/layout/template sections; CapCut and Canva converge on
+**player + labeled properties panel + timeline**. Our review page had the
+right bones (triage queue + sticky panel) but the panel was an unlabeled
+vertical stack, trim was raw number inputs, icons were emoji, and the
+9:16 preview had no visible frame.
+
+## The properties panel (right side of the review page)
+
+```text
+╭──────────────╮   device-frame canvas: rounded bezel, clipped bounds —
+│  9:16 canvas │   every layout (crop/blur/headline/stack) previews
+╰──────────────╯   inside a visible phone frame
+▶ ●───○─────────   scrubber: draggable playhead + in/out TRIM HANDLES
+ [in]      [out]   that snap to word boundaries (CapCut micro-timeline)
+┌─────┬─────┬────┐
+│Edit │Style│Info│  labeled tabs (Opus pattern), Edit is default
+└─────┴─────┴────┘
+ Edit : hook + regenerate, caption, precise trim numbers
+ Style: LAYOUT picker + CAPTIONS picker, labeled, visual chips
+ Info : score ring + breakdown bars, AI reason, status, rendered-as
+[Approve & render] [Reject] [⋯]   ← actions pinned OUTSIDE the tabs
+```
+
+Rules:
+- Decisions (approve/reject/download/delete) are never inside a tab —
+  always visible under the panel.
+- The trim handles snap to whisper word boundaries on release; the exact
+  numbers stay available in the Edit tab.
+- The scrubber domain extends ±8s beyond the clip so handles can grow
+  the window, clamped to the video.
+
+## Icons & score
+
+- `lucide-react` everywhere; **no emoji as controls** (emoji allowed in
+  content, e.g. captions users type).
+- `ScoreRing`: SVG circular progress with the number inside; colour bands
+  green ≥8, amber ≥6.5, neutral below. Used on clip rows and Info tab.
+
+## Brand defaults (settings)
+
+Gear popover in the nav → persisted server-side in
+`~/AutoClip/settings.json` via `GET/PATCH /settings`:
+- `caption_style_default` (hormozi | karaoke | minimal)
+- `motion_zoom` (bool) — render-time
+- `progress_bar` (bool) — render-time
+Render reads settings.json at render time (env vars remain as overrides).
+Set the channel's look once instead of per clip.
+
+## Consistency tokens
+
+- Radius: `rounded-md` controls, `rounded-xl` cards/panels, bezel `2rem`.
+- One accent (amber-500) for primary actions/selection; emerald=approve,
+  red=destructive only.
+- Breadcrumb header on detail pages (`Library / <video title>`).
+- Focus-visible rings on all interactive elements.

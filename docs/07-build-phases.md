@@ -123,6 +123,13 @@ rendered compilations/series as weekly anchors, unrendered clips flagged
 with what to render first; buttons on the Content Lines page. Phase 7
 complete — the Content Production Brain (docs/09) is fully shipped.
 
+## Phase 9 — UI design system  ◀ CURRENT (design: docs/12)
+
+Properties panel restructure (device-frame canvas, scrubber with word-snap
+trim handles, Edit/Style/Info tabs, pinned actions), lucide icons + score
+rings, brand-default settings, consistency pass.
+**Accept when:** panel matches docs/12, E2E green, screenshots verified.
+
 ## Phase 8 — Adaptive layouts  ◀ CURRENT (design: docs/11)
 
 Four render layouts (crop / blur / headline / stack) chosen by the AI per
