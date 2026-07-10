@@ -17,7 +17,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { api, Clip, fmtTime, Transcript } from "@/lib/api";
+import { api, Clip, fmtTime, Template, Transcript } from "@/lib/api";
 import { cat } from "@/lib/categories";
 import ScoreRing from "@/components/ScoreRing";
 import { useToast } from "@/components/Toast";
@@ -125,6 +125,29 @@ export default function ClipDetail({
   const [punched, setPunched] = useState(false);
   const [translations, setTranslations] = useState<string[] | null>(null);
   const [translating, setTranslating] = useState(false);
+  const [tpls, setTpls] = useState<Record<string, Template>>({});
+  const [tplActive, setTplActive] = useState(clip.template || "");
+  const [customOpen, setCustomOpen] = useState(false);
+
+  useEffect(() => {
+    api.templates().then(setTpls).catch(() => {});
+  }, []);
+  useEffect(() => setTplActive(clip.template || ""), [clip.id, clip.template]);
+
+  const applyTemplate = async (name: string) => {
+    const t = tpls[name];
+    if (!t) return;
+    setTplActive(name);
+    setLayout(t.layout);
+    setCapStyle(t.caption_style);
+    setEffects(t.effects || {});
+    try {
+      await api.feedback(clip.id, "edited", { template: name });
+      onChanged();
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  };
   const toast = useToast();
 
   // scrubber domain: clip window ±8s so trim handles can grow the window
@@ -393,6 +416,7 @@ export default function ClipDetail({
 
   const setAndSaveLayout = async (l: (typeof LAYOUTS)[number]) => {
     setLayout(l);
+    setTplActive("custom");
     try {
       await api.feedback(clip.id, "edited", { layout: l });
       onChanged();
@@ -404,6 +428,7 @@ export default function ClipDetail({
   const saveEffects = async (delta: Partial<Clip["effects"]>) => {
     const next = { ...effects, ...delta };
     setEffects(next);
+    setTplActive("custom");
     try {
       await api.feedback(clip.id, "edited", { effects: next });
       onChanged();
@@ -414,6 +439,7 @@ export default function ClipDetail({
 
   const setAndSaveCapStyle = async (cs: (typeof CAP_STYLES)[number]) => {
     setCapStyle(cs);
+    setTplActive("custom");
     try {
       await api.feedback(clip.id, "edited", { caption_style: cs });
       onChanged();
@@ -687,6 +713,62 @@ export default function ClipDetail({
       {tab === "style" && (
         <div className="space-y-4">
           <div>
+            <div className="flex items-center justify-between">
+              <Kicker icon={LayoutTemplate} label="Templates" />
+              {tplActive === "custom" && (
+                <span className="text-[10px] text-amber-400">custom</span>
+              )}
+            </div>
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+              {Object.entries(tpls).map(([name, t]) => (
+                <button
+                  key={name}
+                  onClick={() => applyTemplate(name)}
+                  className={`relative h-16 overflow-hidden rounded-lg border text-left transition-colors ${
+                    tplActive === name
+                      ? "border-amber-500 ring-1 ring-amber-500"
+                      : "border-neutral-800 hover:border-neutral-600"
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={`/api/clips/${clip.id}/thumbnail`}
+                    alt=""
+                    className={`absolute inset-0 h-full w-full object-cover ${
+                      t.layout === "blur" ? "blur-[2px]" : ""
+                    } ${t.effects?.spotlight ? "brightness-50" : "brightness-75"}`}
+                  />
+                  <span
+                    className={`absolute left-1.5 top-1.5 text-[9px] leading-none text-white ${
+                      t.caption_style === "hormozi"
+                        ? "font-black uppercase"
+                        : t.caption_style === "karaoke"
+                          ? "font-bold text-amber-300"
+                          : "font-medium"
+                    }`}
+                    style={{ textShadow: "0 1px 3px #000" }}
+                  >
+                    {t.caption_style === "hormozi" ? "BIG BOLD" : "Caption"}
+                  </span>
+                  <span className="absolute bottom-1 left-1.5 right-1.5 truncate text-[10px] font-medium text-white" style={{ textShadow: "0 1px 3px #000" }}>
+                    {t.label}
+                  </span>
+                  {t.effects?.music && (
+                    <Music2 size={9} className="absolute bottom-1.5 right-1.5 text-white/80" />
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button
+            onClick={() => setCustomOpen(!customOpen)}
+            className="flex w-full items-center justify-between rounded-md border border-neutral-800 px-2.5 py-1.5 text-xs text-neutral-400 transition-colors hover:border-neutral-600 hover:text-neutral-200"
+          >
+            Customize
+            <span className="text-neutral-600">{customOpen ? "−" : "+"}</span>
+          </button>
+          {customOpen && (<>
+          <div>
             <Kicker icon={LayoutTemplate} label="Layout" />
             <div className="mt-1.5 flex gap-1">
               {LAYOUTS.map((l) => (
@@ -836,6 +918,7 @@ export default function ClipDetail({
               service returns pixel masks (spec in docs/10).
             </p>
           </div>
+          </>)}
         </div>
       )}
 

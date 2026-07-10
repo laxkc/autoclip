@@ -44,6 +44,7 @@ export type Clip = {
   category_label: string;
   layout: "crop" | "blur" | "headline" | "stack";
   caption_style: "hormozi" | "karaoke" | "minimal";
+  template: string;
   effects: {
     music?: string | null;
     punch_zoom?: boolean;
@@ -120,7 +121,18 @@ async function j<T>(res: Response): Promise<T> {
 const DIRECT_API =
   process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8787";
 
+export type Template = {
+  label: string;
+  layout: Clip["layout"];
+  caption_style: Clip["caption_style"];
+  effects: Clip["effects"];
+};
+
 export const api = {
+  templates: () =>
+    fetch("/api/templates").then(
+      (r) => r.json() as Promise<Record<string, Template>>,
+    ),
   videos: () => fetch("/api/videos").then((r) => j<Video[]>(r)),
   video: (id: string) => fetch(`/api/videos/${id}`).then((r) => j<Video>(r)),
   jobs: (videoId: string) =>
