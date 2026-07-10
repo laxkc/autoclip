@@ -43,6 +43,7 @@ export type Clip = {
   clip_type: string;
   category_label: string;
   layout: "crop" | "blur" | "headline" | "stack";
+  caption_style: "hormozi" | "karaoke" | "minimal";
   score: number;
   score_breakdown: Record<string, number>;
   hook: string;

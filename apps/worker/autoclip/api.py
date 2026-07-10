@@ -766,6 +766,9 @@ def clip_feedback(clip_id: int, body: FeedbackIn):
             if body.edit_delta.get("layout") in ("crop", "blur",
                                                  "headline", "stack"):
                 clip.layout = body.edit_delta["layout"]
+            if body.edit_delta.get("caption_style") in (
+                    "hormozi", "karaoke", "minimal"):
+                clip.caption_style = body.edit_delta["caption_style"]
         import json as _json
         s.add(db.Feedback(clip_id=clip_id, decision=body.decision,
                           edit_delta=_json.dumps(body.edit_delta)))

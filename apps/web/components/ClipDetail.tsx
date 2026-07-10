@@ -40,7 +40,18 @@ export default function ClipDetail({
   const [busy, setBusy] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [layout, setLayout] = useState(clip.layout || "crop");
+  const [capStyle, setCapStyle] = useState(clip.caption_style || "hormozi");
   const toast = useToast();
+
+  const setAndSaveCapStyle = async (cs: typeof capStyle) => {
+    setCapStyle(cs);
+    try {
+      await api.feedback(clip.id, "edited", { caption_style: cs });
+      onChanged();
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  };
 
   const setAndSaveLayout = async (l: typeof layout) => {
     setLayout(l);
@@ -61,6 +72,7 @@ export default function ClipDetail({
     setConfirmDelete(false);
     setPlaying(false);
     setLayout(clip.layout || "crop");
+    setCapStyle(clip.caption_style || "hormozi");
     setNow(clip.start_time);
     const v = videoRef.current;
     if (v) {
@@ -272,22 +284,42 @@ export default function ClipDetail({
         )}
         {activeLine && (
           <div
-            className="pointer-events-none absolute bottom-[18%] left-2 right-2 text-center text-[17px] font-extrabold leading-tight"
+            className={`pointer-events-none absolute left-2 right-2 text-center leading-tight ${
+              capStyle === "hormozi"
+                ? "bottom-[18%] text-[19px] font-black uppercase"
+                : capStyle === "minimal"
+                  ? "bottom-[18%] text-[13px] font-semibold"
+                  : "bottom-[18%] text-[17px] font-extrabold"
+            }`}
             style={{
               textShadow:
                 "-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 3px 4px #000",
             }}
           >
-            {activeLine.map((w, i) => (
-              <span
-                key={i}
-                className={
-                  now >= w.start && playing ? "text-amber-300" : "text-white"
-                }
-              >
-                {w.word}{" "}
-              </span>
-            ))}
+            {(capStyle === "hormozi"
+              ? activeLine.slice(0, 2)
+              : activeLine
+            ).map((w, i, arr) => {
+              const keyword =
+                i ===
+                arr.reduce(
+                  (best, x, xi) =>
+                    x.word.length > arr[best].word.length ? xi : best,
+                  0,
+                );
+              const lit =
+                capStyle === "karaoke"
+                  ? now >= w.start && playing
+                  : keyword;
+              return (
+                <span
+                  key={i}
+                  className={lit ? "text-amber-300" : "text-white"}
+                >
+                  {w.word}{" "}
+                </span>
+              );
+            })}
           </div>
         )}
         {!playing && (
@@ -304,6 +336,31 @@ export default function ClipDetail({
         <span className="absolute left-2 top-2 z-10 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-neutral-300">
           9:16 · {layout} preview
         </span>
+      </div>
+
+      <div className="mx-auto flex w-full max-w-[260px] gap-1">
+        {(["hormozi", "karaoke", "minimal"] as const).map((cs) => (
+          <button
+            key={cs}
+            onClick={() => setAndSaveCapStyle(cs)}
+            title={
+              {
+                hormozi:
+                  "Word-by-word bold uppercase with a highlighted keyword — the pro standard",
+                karaoke: "3-word lines, active word fills as spoken",
+                minimal:
+                  "Dynamic minimalism: calm mixed-case with keyword emphasis",
+              }[cs]
+            }
+            className={`flex-1 rounded-md border px-1 py-1 text-[11px] transition-colors ${
+              capStyle === cs
+                ? "border-amber-500 bg-amber-500/10 text-amber-300"
+                : "border-neutral-800 text-neutral-400 hover:border-neutral-600"
+            }`}
+          >
+            {cs}
+          </button>
+        ))}
       </div>
 
       {clip.render_path &&

@@ -163,7 +163,8 @@ def _run_render_plan_job(s, job: db.Job) -> None:
                if lib.signals.exists() else None)
     clips_by_id = {
         c.id: {"start_time": c.start_time, "end_time": c.end_time,
-               "hook": c.hook, "layout": c.layout or "crop"}
+               "hook": c.hook, "layout": c.layout or "crop",
+               "caption_style": c.caption_style or ""}
         for c in s.query(db.Clip).filter(db.Clip.video_id == video.id)
     }
     job.stage = "render"
@@ -290,6 +291,7 @@ def _run_render_job(s, job: db.Job) -> None:
         lib, meta, transcript, verdict,
         clip.start_time, clip.end_time, index=clip.id,
         crop_x_offset=crop_x, layout=clip.layout or "crop",
+        caption_style=clip.caption_style or "",
     )
     clip.render_path = path
     clip.status = "exported"

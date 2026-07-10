@@ -125,11 +125,16 @@ def _layout_graph(layout: str, meta: VideoMeta, lib: VideoLibrary,
         )
         return graph, "headline", True
 
-    # default: subject-tracked full-bleed crop
+    # default: subject-tracked full-bleed crop (+ subtle motion zoom —
+    # constant slow push-in, the retention mechanic pro editors default to)
+    frames = max(1, int((end - start) * 30))
+    zoom = (f"zoompan=z='min(1+0.06*on/{frames},1.06)'"
+            f":x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+            f":d=1:s={w}x{h}:fps=30," if config.MOTION_ZOOM else "")
     vf = (
         f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
         f"crop={w}:{h}:x=(iw-ow)/2+{crop_x_offset}:y=(ih-oh)/2,"
-        f"ass='{ass_arg}'"
+        f"{zoom}ass='{ass_arg}'"
     )
     return vf, "crop", False
 
@@ -137,6 +142,7 @@ def _layout_graph(layout: str, meta: VideoMeta, lib: VideoLibrary,
 def _render_segment(lib: VideoLibrary, transcript: Transcript,
                     start: float, end: float, out: Path, hook: str,
                     crop_x_offset: int = 0, layout: str = "crop",
+                    caption_style: str = "",
                     meta: "VideoMeta | None" = None) -> str:
     """Trim + layout framing (docs/11) + subtitles + loudnorm → one MP4.
     Identical encode settings across segments so concat can stream-copy.
@@ -144,6 +150,7 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
     from .audio import _has_audio_stream
 
     duration = end - start
+    caption_style = caption_style or config.CAPTION_STYLE_DEFAULT
     if meta is None:
         meta = VideoMeta.model_validate(lib.read_json(lib.meta))
 
@@ -153,8 +160,15 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
     ass_arg = str(ass_path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
     graph, layout, is_complex = _layout_graph(
         layout, meta, lib, start, end, crop_x_offset, ass_arg)
+    if config.PROGRESS_BAR:
+        # animated progress bar along the bottom edge (pro package staple)
+        bar = (f",drawbox=y=ih-10:x=0:h=10:"
+               f"w='iw*t/{duration:.3f}':color=0xFFC800@0.9:t=fill")
+        graph = graph + bar if not is_complex else graph.replace(
+            "[v]", bar + "[v]", 1) if graph.endswith("[v]") else graph
     ass_path.write_text(
-        subtitles.build_ass(transcript, start, end, hook, layout=layout))
+        subtitles.build_ass(transcript, start, end, hook, layout=layout,
+                            caption_style=caption_style))
 
     ffmpeg_bin, ffprobe_bin = config.ffmpeg_paths()
     has_audio = _has_audio_stream(ffprobe_bin, str(lib.source))
@@ -188,7 +202,7 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
 def render_clip(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
                 verdict: ClipVerdict, start: float, end: float,
                 index: int, crop_x_offset: int = 0,
-                layout: str = "crop") -> str:
+                layout: str = "crop", caption_style: str = "") -> str:
     if meta.rights_status == "analysis_only":
         raise RightsError(
             "video is analysis_only — rendering and export are not permitted")
@@ -197,7 +211,8 @@ def render_clip(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
     name = f"clip_{index:02d}_{_slug(verdict.clip_type)}_{duration:.0f}s.mp4"
     out = lib.clips_dir / name
     layout = _render_segment(lib, transcript, start, end, out, verdict.hook,
-                             crop_x_offset, layout=layout, meta=meta)
+                             crop_x_offset, layout=layout,
+                             caption_style=caption_style, meta=meta)
 
     sidecar = lib.clips_dir / f"clip_{index:02d}.json"
     sidecar.write_text(json.dumps({
@@ -252,7 +267,9 @@ def render_plan(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
             hook = plan["hook"] if i == 0 else ""
         seg_out = lib.clips_dir / f"plan_{plan['id']}_seg{i:02d}.mp4"
         _render_segment(lib, transcript, start, end, seg_out, hook, crop_x,
-                        layout=clip.get("layout", "crop"), meta=meta)
+                        layout=clip.get("layout", "crop"),
+                        caption_style=clip.get("caption_style", ""),
+                        meta=meta)
         seg_paths.append(seg_out)
 
     if not seg_paths:

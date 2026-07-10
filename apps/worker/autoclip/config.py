@@ -72,6 +72,9 @@ RENDER_BITRATE = "12M"   # 1080x1920@30 headroom — platforms re-encode anyway
 LIBX264_CRF = "18"       # visually lossless fallback encoder setting
 VIDEO_ENCODER = "h264_videotoolbox"  # falls back to libx264 if unavailable
 HOOK_OVERLAY_SEC = 2.5
+CAPTION_STYLE_DEFAULT = "hormozi"   # the recognized pro standard (docs/11)
+MOTION_ZOOM = os.environ.get("AUTOCLIP_ZOOM", "1") != "0"   # subtle 1.0->1.06
+PROGRESS_BAR = os.environ.get("AUTOCLIP_PROGRESS", "1") != "0"
 LOUDNORM = "loudnorm=I=-16:TP=-1.5:LRA=11"
 
 
