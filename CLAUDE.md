@@ -15,7 +15,8 @@ TikTok / Reels / Shorts. Runs entirely on the local machine (Apple M4, 16 GB).
 | `docs/05-schemas.md` | JSON artifact schemas (source of truth for pydantic models) |
 | `docs/06-presets.md` | Legacy preset rubrics (superseded by dynamic categories) |
 | `docs/07-build-phases.md` | Phase plan + acceptance criteria; current phase status |
-| `docs/08-dynamic-categories.md` | **Current scoring design**: two-pass profile → dynamic per-video categories |
+| `docs/08-dynamic-categories.md` | Two-pass profile → dynamic per-video categories |
+| `docs/09-content-production-brain.md` | **Current design**: content lines with yield quotas, per-line mining, compilation builder |
 
 ## Layout
 

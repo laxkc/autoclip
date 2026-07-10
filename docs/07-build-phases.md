@@ -88,7 +88,15 @@ User-driven revision, all verified by 15/15 Playwright E2E checks:
   hooks); fallback scores capped at 6.9; live transcribe progress; orphaned
   running jobs requeue on worker start.
 
-## Phase 6 — Dynamic categories  ◀ CURRENT (design: docs/08)
+## Phase 7 — Content Production Brain  ◀ CURRENT (design: docs/09)
+
+Categories become content lines with yield quotas (2 clips/5min benchmark,
+min 3/line); per-category semantic mining guarantees line depth; then
+compilation/series builder, production board UI, posting plan export.
+**7a accept when:** every content line on the documentary holds ≥3 clips up
+to quota (~20 total), no-speech videos unaffected, E2E green.
+
+## Phase 6 — Dynamic categories  ✅ DONE 2026-07-09 (design: docs/08)
 
 Two-pass reasoning: profile the video (kind, audience, invented categories,
 signal emphasis) → score candidates against the video's OWN categories.
