@@ -131,6 +131,36 @@ removed). 13b Revideo overlay engine (ASS fallback). 13c SAM3 track
 data as engine props. **Accept when:** every caption preset renders
 frame-verifiably distinct, color presets grade the footage, UI rows
 round-trip, E2E green.
+**13b ✅ ACCEPTED 2026-07-10:** Revideo (MIT) caption engine in
+apps/engine — transparent ProRes-4444 overlays (alpha proven by
+compositing over red), 0.9x realtime on the M4 (VP9 rejected at 2.1x);
+ffmpeg composites, ASS fallback for karaoke/boxed/translations/
+no-node. Gotchas: exporter format comes from projectSettings.exporter.
+options.format not the outFile extension; -c:v before -i names a
+DECODER.
+**13c-1 ✅ (2026-07-10):** subject-follow reframe — SAM3 boxes →
+smoothed piecewise crop-x expr (≤24 segments). Verified via synthetic
+tracks (tunnel was down — which proved the silent static fallback);
+NOT scene-cut aware yet, so the switch defaults off.
+**13d ✅ (2026-07-10):** editor workspace — three-pane redesign
+(280px thumbnail strip / canvas stage 340px / 330px inspector),
+E2E 15/15. Selector contract: [data-clip-row], section h3, hook input
+label, Save edits / Approve & render / Download MP4 / Delete.
+**Motion+Color ✅ (2026-07-10):** 6 motion presets (speed ramping
+excluded — desyncs speech) + 12 grades incl. real teal-orange split
+toning (highlights R-B +42→+77 measured); live canvas motion
+simulation. zsh does not word-split unquoted vars — a first A/B was
+invalid and redone.
+**Audio suite ✅ (2026-07-10):** 6 voice-polish chains verified
+spectrally (radio: <200Hz 9.7→3.5%); edge-tts neural dubbing — dub
+REPLACES speech, tempo-fitted per transcript segment, whisper detects
+the dubbed worker render as the target language (es p=0.92, ne
+p=0.86). Languages narrowed to Nepali/Hindi/English; Devanagari
+captions tofu-free in libass via macOS font fallback.
+**Process lesson:** doc patches via unconditional str.replace silently
+no-opped THREE acceptance entries (this block restores them) — always
+assert the replacement actually changed the text.
+
 **13a ✅ ACCEPTED 2026-07-10:** 12 caption presets + 7 color presets
 (~/AutoClip/presets/*.json, user file wins). Verified without bias:
 neon/karaoke/yellow-bar frame-checked (an apparent karaoke/yellow-bar
