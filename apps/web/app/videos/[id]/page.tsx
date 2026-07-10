@@ -18,6 +18,7 @@ import {
   Video,
   VideoProfile,
 } from "@/lib/api";
+import Link from "next/link";
 import { cat } from "@/lib/categories";
 import ClipDetail from "@/components/ClipDetail";
 import ClipRow from "@/components/ClipRow";
@@ -119,7 +120,7 @@ function MineButton({
       title="Ask the AI to dig deeper into this line"
       className="rounded-md border border-neutral-700 px-2.5 py-0.5 text-xs text-neutral-300 transition-colors hover:border-amber-500 hover:text-amber-300 disabled:opacity-50"
     >
-      {busy ? "mining…" : "⛏ mine more"}
+      {busy ? "mining…" : "mine more"}
     </button>
   );
 }
@@ -258,6 +259,12 @@ export default function VideoPage({
 
   return (
     <div>
+      <p className="mb-1 text-xs text-neutral-500">
+        <Link href="/" className="hover:text-neutral-300">
+          Library
+        </Link>{" "}
+        / <span className="text-neutral-400">{video.title || video.id}</span>
+      </p>
       <div className="mb-1 flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold">{video.title || video.id}</h1>
         <RightsBadge status={video.rights_status} />
@@ -379,7 +386,7 @@ export default function VideoPage({
                             title="Download all rendered clips in this line (bit-identical files, zero re-encoding)"
                             className="ml-auto rounded-md border border-neutral-700 px-2.5 py-0.5 text-xs text-neutral-300 transition-colors hover:border-amber-500 hover:text-amber-300"
                           >
-                            ⬇ all (
+                            ↓ all (
                             {group.filter((c) => c.render_path).length})
                           </a>
                         )}

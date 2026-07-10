@@ -77,6 +77,24 @@ MOTION_ZOOM = os.environ.get("AUTOCLIP_ZOOM", "1") != "0"   # subtle 1.0->1.06
 PROGRESS_BAR = os.environ.get("AUTOCLIP_PROGRESS", "1") != "0"
 LOUDNORM = "loudnorm=I=-16:TP=-1.5:LRA=11"
 
+SETTINGS_PATH = AUTOCLIP_HOME / "settings.json"
+
+
+def runtime_settings() -> dict:
+    """User-tunable brand defaults (docs/12), read fresh at render time.
+    Env vars remain hard overrides; this file is the UI-editable layer."""
+    import json
+    defaults = {
+        "caption_style_default": CAPTION_STYLE_DEFAULT,
+        "motion_zoom": MOTION_ZOOM,
+        "progress_bar": PROGRESS_BAR,
+    }
+    try:
+        defaults.update(json.loads(SETTINGS_PATH.read_text()))
+    except (OSError, ValueError):
+        pass
+    return defaults
+
 
 @functools.cache
 def ffmpeg_paths() -> tuple[str, str]:

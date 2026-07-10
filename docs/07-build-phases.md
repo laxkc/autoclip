@@ -128,7 +128,14 @@ complete — the Content Production Brain (docs/09) is fully shipped.
 Properties panel restructure (device-frame canvas, scrubber with word-snap
 trim handles, Edit/Style/Info tabs, pinned actions), lucide icons + score
 rings, brand-default settings, consistency pass.
-**Accept when:** panel matches docs/12, E2E green, screenshots verified.
+**✅ ACCEPTED 2026-07-10:** device-frame canvas (bounded 9:16 bezel for all
+layouts), scrubber with draggable word-snap trim handles, Edit/Style/Info
+tabs with pinned decision actions, lucide icons replacing all emoji
+controls, ScoreRing on rows + Info tab, brand-defaults settings
+(GET/PATCH /settings -> ~/AutoClip/settings.json, read at render time),
+breadcrumb. E2E 15/15. Note: icon-only buttons take their accessible name
+from title=, and Playwright role-name matching is substring — tests must
+use exact: true on generic names like "Delete".
 
 ## Phase 8 — Adaptive layouts  ◀ CURRENT (design: docs/11)
 

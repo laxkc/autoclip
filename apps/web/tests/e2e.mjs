@@ -114,7 +114,7 @@ await page.goto(videoUrl);
 await page.waitForSelector("[data-clip-row]", { timeout: 30000 });
 const clipCountBefore = await page.locator("[data-clip-row]").count();
 await page.getByTitle("Delete clip").click();
-await page.getByRole("button", { name: "Delete" }).click();
+await page.getByRole("button", { name: "Delete", exact: true }).click();
 await page.waitForTimeout(5000);
 const clipCountAfter = await page.locator("[data-clip-row]").count();
 check("delete clip removes it", clipCountAfter === clipCountBefore - 1,
@@ -129,7 +129,7 @@ const card = page.locator("div.group", {
 }).first();
 await card.hover();
 await card.getByTitle("Delete video").click();
-await card.getByRole("button", { name: "Delete" }).click();
+await card.getByRole("button", { name: "Delete", exact: true }).click();
 await page.waitForTimeout(2500);
 const cardCountAfter = await page.locator("h3").count();
 check("delete video removes card", cardCountAfter === cardCountBefore - 1,

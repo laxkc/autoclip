@@ -130,7 +130,8 @@ def _layout_graph(layout: str, meta: VideoMeta, lib: VideoLibrary,
     frames = max(1, int((end - start) * 30))
     zoom = (f"zoompan=z='min(1+0.06*on/{frames},1.06)'"
             f":x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
-            f":d=1:s={w}x{h}:fps=30," if config.MOTION_ZOOM else "")
+            f":d=1:s={w}x{h}:fps=30,"
+            if config.runtime_settings()["motion_zoom"] else "")
     vf = (
         f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
         f"crop={w}:{h}:x=(iw-ow)/2+{crop_x_offset}:y=(ih-oh)/2,"
@@ -150,7 +151,8 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
     from .audio import _has_audio_stream
 
     duration = end - start
-    caption_style = caption_style or config.CAPTION_STYLE_DEFAULT
+    caption_style = (caption_style
+                     or config.runtime_settings()["caption_style_default"])
     if meta is None:
         meta = VideoMeta.model_validate(lib.read_json(lib.meta))
 
@@ -160,7 +162,7 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
     ass_arg = str(ass_path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
     graph, layout, is_complex = _layout_graph(
         layout, meta, lib, start, end, crop_x_offset, ass_arg)
-    if config.PROGRESS_BAR:
+    if config.runtime_settings()["progress_bar"]:
         # animated progress bar along the bottom edge (pro package staple)
         bar = (f",drawbox=y=ih-10:x=0:h=10:"
                f"w='iw*t/{duration:.3f}':color=0xFFC800@0.9:t=fill")

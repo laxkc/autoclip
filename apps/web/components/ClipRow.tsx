@@ -1,6 +1,8 @@
 "use client";
 
+import { Check, CircleCheck, Loader2, X } from "lucide-react";
 import { Clip, fmtTime } from "@/lib/api";
+import ScoreRing from "@/components/ScoreRing";
 
 // One clip in the triage queue: everything needed for a keep/kill decision
 // in one glance — details and editing live in the ClipDetail panel.
@@ -46,11 +48,15 @@ export default function ClipRow({
           {kept && !clip.render_path ? " · rendering…" : ""}
         </p>
       </div>
-      <span className="shrink-0 text-sm font-semibold text-amber-400">
-        {clip.score.toFixed(1)}
-      </span>
-      <span className="w-4 shrink-0 text-center text-sm">
-        {clip.render_path ? "✅" : kept ? "⏳" : rejected ? "✕" : ""}
+      <ScoreRing score={clip.score} size={30} />
+      <span className="w-5 shrink-0 text-center">
+        {clip.render_path ? (
+          <CircleCheck size={16} className="inline text-emerald-400" />
+        ) : kept ? (
+          <Loader2 size={15} className="inline animate-spin text-amber-400" />
+        ) : rejected ? (
+          <X size={15} className="inline text-neutral-600" />
+        ) : null}
       </span>
       {!rejected && (
         <span
@@ -63,7 +69,7 @@ export default function ClipRow({
               title="Approve (A) — renders in background"
               className="rounded-md bg-emerald-900/50 px-2 py-1 text-xs text-emerald-300 transition-colors hover:bg-emerald-700/60"
             >
-              ✓
+              <Check size={13} />
             </button>
           )}
           <button
@@ -71,7 +77,7 @@ export default function ClipRow({
             title="Reject (R)"
             className="rounded-md bg-neutral-800 px-2 py-1 text-xs text-neutral-400 transition-colors hover:bg-red-900/50 hover:text-red-300"
           >
-            ✕
+            <X size={13} />
           </button>
         </span>
       )}

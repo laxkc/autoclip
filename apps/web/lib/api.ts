@@ -199,6 +199,22 @@ export const api = {
     }).then((r) => j<Clip>(r)),
 };
 
+export type Settings = {
+  caption_style_default: "hormozi" | "karaoke" | "minimal";
+  motion_zoom: boolean;
+  progress_bar: boolean;
+};
+
+export const settingsApi = {
+  get: () => fetch("/api/settings").then((r) => j<Settings>(r)),
+  patch: (delta: Partial<Settings>) =>
+    fetch("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(delta),
+    }).then((r) => j<Settings>(r)),
+};
+
 export const fmtTime = (sec: number) => {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);

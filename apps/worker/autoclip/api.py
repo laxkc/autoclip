@@ -148,6 +148,30 @@ def ingest_youtube(body: YouTubeIn):
         s.close()
 
 
+class SettingsPatch(BaseModel):
+    caption_style_default: Optional[str] = None
+    motion_zoom: Optional[bool] = None
+    progress_bar: Optional[bool] = None
+
+
+@app.get("/settings")
+def get_settings():
+    return config.runtime_settings()
+
+
+@app.patch("/settings")
+def patch_settings(body: SettingsPatch):
+    import json as _json
+    current = config.runtime_settings()
+    delta = {k: v for k, v in body.model_dump().items() if v is not None}
+    if delta.get("caption_style_default") not in (
+            None, "hormozi", "karaoke", "minimal"):
+        raise HTTPException(422, "invalid caption style")
+    current.update(delta)
+    config.SETTINGS_PATH.write_text(_json.dumps(current, indent=2))
+    return current
+
+
 @app.get("/videos")
 def list_videos():
     """Video list enriched with latest-job status + clip counts (library grid)."""

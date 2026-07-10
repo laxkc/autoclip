@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import SettingsPopover from "@/components/SettingsPopover";
 
 const LINKS = [
   { href: "/", label: "Library" },
@@ -36,6 +37,7 @@ export default function Nav() {
           >
             + New video
           </Link>
+          <SettingsPopover />
         </nav>
       </div>
     </header>
