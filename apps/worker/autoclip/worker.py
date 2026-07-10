@@ -103,7 +103,7 @@ def _run_process_job(s, job: db.Job) -> None:
             video_id=video.id, candidate_id=c.id,
             start_time=round(start, 2), end_time=round(end, 2),
             clip_type=v.clip_type, category_label=v.clip_label,
-            score=v.score,
+            layout=v.layout, score=v.score,
             score_breakdown=v.breakdown.model_dump_json() if v.breakdown else "{}",
             hook=v.hook, caption=v.caption,
             title_suggestion=v.title_suggestion, reason=v.reason,
@@ -155,12 +155,15 @@ def _run_render_plan_job(s, job: db.Job) -> None:
 
     lib = VideoLibrary(video.id)
     meta = VideoMeta.model_validate(lib.read_json(lib.meta))
+    # DB row is the source of truth for rights; meta.json is a stale
+    # point-in-time ingest artifact after policy changes
+    meta.rights_status = video.rights_status
     transcript = Transcript.model_validate(lib.read_json(lib.transcript))
     signals = (Signals.model_validate(lib.read_json(lib.signals))
                if lib.signals.exists() else None)
     clips_by_id = {
         c.id: {"start_time": c.start_time, "end_time": c.end_time,
-               "hook": c.hook}
+               "hook": c.hook, "layout": c.layout or "crop"}
         for c in s.query(db.Clip).filter(db.Clip.video_id == video.id)
     }
     job.stage = "render"
@@ -236,7 +239,7 @@ def _run_mine_more_job(s, job: db.Job) -> None:
             start_time=round(start, 2), end_time=round(end, 2),
             clip_type=v.clip_type,
             category_label=v.clip_label or labels.get(v.clip_type, ""),
-            score=v.score,
+            layout=v.layout, score=v.score,
             score_breakdown=v.breakdown.model_dump_json() if v.breakdown else "{}",
             hook=v.hook, caption=v.caption,
             title_suggestion=v.title_suggestion, reason=v.reason,
@@ -257,6 +260,7 @@ def _run_render_job(s, job: db.Job) -> None:
 
     lib = VideoLibrary(video.id)
     meta = VideoMeta.model_validate(lib.read_json(lib.meta))
+    meta.rights_status = video.rights_status  # DB is the source of truth
     transcript = Transcript.model_validate(lib.read_json(lib.transcript))
 
     # user-set crop wins; else SAM3 subject track; else YOLO median
@@ -285,7 +289,7 @@ def _run_render_job(s, job: db.Job) -> None:
     path = render.render_clip(
         lib, meta, transcript, verdict,
         clip.start_time, clip.end_time, index=clip.id,
-        crop_x_offset=crop_x,
+        crop_x_offset=crop_x, layout=clip.layout or "crop",
     )
     clip.render_path = path
     clip.status = "exported"

@@ -132,6 +132,7 @@ OUTPUT_EXAMPLE = {
                   "loop_potential": 8},
     "clip_type": "category-slug-here",
     "clip_label": "Category Label Here",
+    "layout": "crop",
     "hook": "This dog's reaction is too funny",
     "caption": "one-sentence platform caption",
     "title_suggestion": "short title",
@@ -320,7 +321,7 @@ CANDIDATES
 {candidate_text}
 
 TASK
-Score every candidate (all ids exactly once) against its assigned category's own bar. For each, write a scroll-stopping hook (max 9 words), a one-sentence caption, a short title, and a one-sentence reason. {type_instruction} suggested_trim offsets are seconds to shift the window edges (each within -5.0 to +5.0; negative start_offset starts earlier).
+Score every candidate (all ids exactly once) against its assigned category's own bar. For each, write a scroll-stopping hook (max 9 words), a one-sentence caption, a short title, and a one-sentence reason. {type_instruction} suggested_trim offsets are seconds to shift the window edges (each within -5.0 to +5.0; negative start_offset starts earlier). layout picks the 9:16 framing: "crop" when ONE subject carries the moment (close-ups, single person); "blur" when the WIDE frame matters (sports plays, groups, landscapes — full frame shown with blurred fill); "headline" when the words are the hook (interviews, lectures — big persistent title card); "stack" ONLY for exactly two people in conversation.
 
 OUTPUT
 Respond with ONLY a JSON array (no prose, no markdown fence). Each element has exactly this shape:

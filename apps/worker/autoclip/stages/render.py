@@ -47,39 +47,125 @@ def _run_ffmpeg(args: list[str]) -> None:
         raise RuntimeError(f"ffmpeg failed: {proc.stderr[-800:]}")
 
 
-def _render_segment(lib: VideoLibrary, transcript: Transcript,
-                    start: float, end: float, out: Path, hook: str,
-                    crop_x_offset: int = 0) -> None:
-    """Trim + 9:16 crop + subtitles + hook + loudnorm → one MP4 segment.
-    Identical encode settings across segments so concat can stream-copy."""
-    duration = end - start
-    ass_path = out.with_suffix(".ass")
-    ass_path.write_text(subtitles.build_ass(transcript, start, end, hook))
+def _two_person_centers(lib: VideoLibrary, t: float) -> "list[float] | None":
+    """Two largest person boxes at time t (YOLO one-shot) → sorted
+    normalized cx pair, or None — the stack layout's speaker regions."""
+    try:
+        import cv2
+        from ultralytics import YOLO
+    except ImportError:
+        return None
+    models_dir = config.AUTOCLIP_HOME / "models"
+    local = models_dir / config.YOLO_MODEL
+    model = YOLO(str(local) if local.exists() else config.YOLO_MODEL)
+    cap = cv2.VideoCapture(str(lib.source))
+    cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
+    ok, frame = cap.read()
+    cap.release()
+    if not ok:
+        return None
+    res = model.predict(frame, classes=[0], conf=0.35, verbose=False)[0]
+    if len(res.boxes) < 2:
+        return None
+    fw = frame.shape[1]
+    boxes = sorted(res.boxes.xyxy.tolist(),
+                   key=lambda b: -(b[2] - b[0]) * (b[3] - b[1]))[:2]
+    return sorted((b[0] + b[2]) / 2 / fw for b in boxes)
 
+
+def _layout_graph(layout: str, meta: VideoMeta, lib: VideoLibrary,
+                  start: float, end: float, crop_x_offset: int,
+                  ass_arg: str) -> tuple[str, str, bool]:
+    """(filter string, effective layout, is_complex) per docs/11."""
     w, h = config.RENDER_WIDTH, config.RENDER_HEIGHT
-    # escape for filtergraph: ' and : inside the ass path
-    ass_arg = str(ass_path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
-    # lanczos: sharpest practical scaler — 720p sources upscale 2.7x to
-    # reach 1080x1920, so scaler quality is where detail lives or dies
+
+    if layout == "stack":
+        centers = _two_person_centers(lib, (start + end) / 2)
+        if not centers:
+            layout = "blur"  # graceful: never fail a render on layout
+        else:
+            ch = meta.height
+            cw = min(meta.width, round(ch * (w / (h / 2))))
+            xs = [max(0, min(meta.width - cw,
+                             round(c * meta.width - cw / 2)))
+                  for c in centers]
+            graph = (
+                f"[0:v]split=2[a][b];"
+                f"[a]crop={cw}:{ch}:{xs[0]}:0,scale={w}:{h // 2}:flags=lanczos[top];"
+                f"[b]crop={cw}:{ch}:{xs[1]}:0,scale={w}:{h // 2}:flags=lanczos[bot];"
+                f"[top][bot]vstack,ass='{ass_arg}'[v]"
+            )
+            return graph, "stack", True
+
+    if layout == "blur":
+        graph = (
+            f"[0:v]split=2[bg][fg];"
+            f"[bg]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={w}:{h},gblur=sigma=25,eq=brightness=-0.12[bgb];"
+            f"[fg]scale={w}:-2:flags=lanczos,crop={w}:'min(ih,{h})'[fgs];"
+            f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2,ass='{ass_arg}'[v]"
+        )
+        return graph, "blur", True
+
+    if layout == "headline":
+        # video centered at ~45% height on a near-black panel; the big
+        # persistent headline lives in the top panel (subtitles.py)
+        graph = (
+            f"[0:v]scale={w}:-2:flags=lanczos,crop={w}:'min(ih,1350)',"
+            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)*45/100:color=0x0e0e0e,"
+            f"ass='{ass_arg}'[v]"
+        )
+        return graph, "headline", True
+
+    # default: subject-tracked full-bleed crop
     vf = (
         f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
         f"crop={w}:{h}:x=(iw-ow)/2+{crop_x_offset}:y=(ih-oh)/2,"
         f"ass='{ass_arg}'"
     )
+    return vf, "crop", False
+
+
+def _render_segment(lib: VideoLibrary, transcript: Transcript,
+                    start: float, end: float, out: Path, hook: str,
+                    crop_x_offset: int = 0, layout: str = "crop",
+                    meta: "VideoMeta | None" = None) -> str:
+    """Trim + layout framing (docs/11) + subtitles + loudnorm → one MP4.
+    Identical encode settings across segments so concat can stream-copy.
+    Returns the layout actually used (stack may fall back to blur)."""
+    from .audio import _has_audio_stream
+
+    duration = end - start
+    if meta is None:
+        meta = VideoMeta.model_validate(lib.read_json(lib.meta))
+
+    # the ass file must exist before graph construction; the stack
+    # fallback may change layout, so build ass AFTER resolving it
+    ass_path = out.with_suffix(".ass")
+    ass_arg = str(ass_path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    graph, layout, is_complex = _layout_graph(
+        layout, meta, lib, start, end, crop_x_offset, ass_arg)
+    ass_path.write_text(
+        subtitles.build_ass(transcript, start, end, hook, layout=layout))
+
+    ffmpeg_bin, ffprobe_bin = config.ffmpeg_paths()
+    has_audio = _has_audio_stream(ffprobe_bin, str(lib.source))
 
     def cmd(encoder: str) -> list[str]:
         video_opts = (["-c:v", encoder, "-b:v", config.RENDER_BITRATE]
                       if encoder == "h264_videotoolbox"
                       else ["-c:v", encoder, "-crf", config.LIBX264_CRF,
                             "-preset", "slow"])
-        ffmpeg_bin, _ = config.ffmpeg_paths()
+        filt = (["-filter_complex", graph, "-map", "[v]", "-map", "0:a?"]
+                if is_complex else ["-vf", graph])
+        audio_opts = (["-af", config.LOUDNORM, "-c:a", "aac",
+                       "-b:a", "192k", "-ar", "48000"]
+                      if has_audio else ["-an"])
         return [
             ffmpeg_bin, "-y", "-v", "error",
             "-ss", f"{start:.3f}", "-t", f"{duration:.3f}",
             "-i", str(lib.source),
-            "-vf", vf, "-af", config.LOUDNORM,
-            *video_opts,
-            "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+            *filt, *audio_opts, *video_opts,
             "-r", "30", "-movflags", "+faststart",
             str(out),
         ]
@@ -88,11 +174,13 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
         _run_ffmpeg(cmd(config.VIDEO_ENCODER))
     except RuntimeError:
         _run_ffmpeg(cmd("libx264"))
+    return layout
 
 
 def render_clip(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
                 verdict: ClipVerdict, start: float, end: float,
-                index: int, crop_x_offset: int = 0) -> str:
+                index: int, crop_x_offset: int = 0,
+                layout: str = "crop") -> str:
     if meta.rights_status == "analysis_only":
         raise RightsError(
             "video is analysis_only — rendering and export are not permitted")
@@ -100,8 +188,8 @@ def render_clip(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
     duration = end - start
     name = f"clip_{index:02d}_{_slug(verdict.clip_type)}_{duration:.0f}s.mp4"
     out = lib.clips_dir / name
-    _render_segment(lib, transcript, start, end, out, verdict.hook,
-                    crop_x_offset)
+    layout = _render_segment(lib, transcript, start, end, out, verdict.hook,
+                             crop_x_offset, layout=layout, meta=meta)
 
     sidecar = lib.clips_dir / f"clip_{index:02d}.json"
     sidecar.write_text(json.dumps({
@@ -115,6 +203,7 @@ def render_clip(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
         "title_suggestion": verdict.title_suggestion,
         "reason": verdict.reason,
         "format": "9:16",
+        "layout": layout,
         "crop_x_offset": crop_x_offset,
         "subtitle_style": "viral_bold",
         "output": name,
@@ -154,7 +243,8 @@ def render_plan(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
         else:
             hook = plan["hook"] if i == 0 else ""
         seg_out = lib.clips_dir / f"plan_{plan['id']}_seg{i:02d}.mp4"
-        _render_segment(lib, transcript, start, end, seg_out, hook, crop_x)
+        _render_segment(lib, transcript, start, end, seg_out, hook, crop_x,
+                        layout=clip.get("layout", "crop"), meta=meta)
         seg_paths.append(seg_out)
 
     if not seg_paths:

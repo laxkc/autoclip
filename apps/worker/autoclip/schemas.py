@@ -162,6 +162,12 @@ class ClipVerdict(BaseModel):
     breakdown: Optional[ScoreBreakdown] = None
     clip_type: str = "other"     # category slug (dynamic in auto mode)
     clip_label: str = ""         # human label from the video profile
+    layout: str = "crop"         # crop | blur | headline | stack (docs/11)
+
+    @field_validator("layout", mode="before")
+    @classmethod
+    def _valid_layout(cls, v: object) -> str:
+        return v if v in ("crop", "blur", "headline", "stack") else "crop"
     hook: str = ""
     caption: str = ""
     title_suggestion: str = ""

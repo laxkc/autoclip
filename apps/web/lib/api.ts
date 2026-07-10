@@ -42,6 +42,7 @@ export type Clip = {
   end_time: number;
   clip_type: string;
   category_label: string;
+  layout: "crop" | "blur" | "headline" | "stack";
   score: number;
   score_breakdown: Record<string, number>;
   hook: string;

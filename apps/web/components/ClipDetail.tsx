@@ -39,7 +39,18 @@ export default function ClipDetail({
   const [end, setEnd] = useState(clip.end_time);
   const [busy, setBusy] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [layout, setLayout] = useState(clip.layout || "crop");
   const toast = useToast();
+
+  const setAndSaveLayout = async (l: typeof layout) => {
+    setLayout(l);
+    try {
+      await api.feedback(clip.id, "edited", { layout: l });
+      onChanged();
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  };
 
   // switching clips resets local edit state
   useEffect(() => {
@@ -49,6 +60,7 @@ export default function ClipDetail({
     setEnd(clip.end_time);
     setConfirmDelete(false);
     setPlaying(false);
+    setLayout(clip.layout || "crop");
     setNow(clip.start_time);
     const v = videoRef.current;
     if (v) {
@@ -202,17 +214,45 @@ export default function ClipDetail({
 
   return (
     <div className="space-y-3 text-sm">
-      <div className="relative mx-auto aspect-[9/16] w-full max-w-[260px] overflow-hidden rounded-xl bg-black">
+      <div className="relative mx-auto aspect-[9/16] w-full max-w-[260px] overflow-hidden rounded-xl bg-neutral-950">
+        {layout === "blur" && (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={`/api/clips/${clip.id}/thumbnail`}
+            alt=""
+            className="absolute inset-0 h-full w-full scale-125 object-cover opacity-60 blur-xl"
+          />
+        )}
+        {layout === "headline" && clip.hook && (
+          <div className="absolute left-3 right-3 top-[9%] z-10 text-center text-[19px] font-extrabold uppercase leading-tight text-white">
+            {clip.hook}
+          </div>
+        )}
         <video
           ref={videoRef}
           src={`/api/videos/${clip.video_id}/file`}
           preload="metadata"
-          className="h-full w-full object-cover"
+          className={
+            layout === "crop"
+              ? "h-full w-full object-cover"
+              : layout === "headline"
+                ? "relative top-[30%] h-auto w-full object-contain"
+                : "relative top-1/2 h-auto w-full -translate-y-1/2 object-contain"
+          }
           onLoadedMetadata={(e) => {
             e.currentTarget.currentTime = start;
           }}
           onClick={togglePlay}
         />
+        {layout === "stack" && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col">
+            <div className="flex-1 border-b border-amber-400/60" />
+            <div className="flex-1" />
+            <span className="absolute left-2 top-1/2 -translate-y-1/2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-amber-300">
+              2-speaker stack — exact crops at render
+            </span>
+          </div>
+        )}
         {/* live overlays mirroring the burned-in render: hook card on top,
             karaoke captions at the bottom */}
         {showHookCard && (
@@ -253,9 +293,33 @@ export default function ClipDetail({
             </span>
           </button>
         )}
-        <span className="absolute left-2 top-2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-neutral-300">
-          9:16 · captions preview
+        <span className="absolute left-2 top-2 z-10 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-neutral-300">
+          9:16 · {layout} preview
         </span>
+      </div>
+
+      <div className="mx-auto flex w-full max-w-[260px] gap-1">
+        {(["crop", "blur", "headline", "stack"] as const).map((l) => (
+          <button
+            key={l}
+            onClick={() => setAndSaveLayout(l)}
+            title={
+              {
+                crop: "Full-bleed, subject-tracked crop",
+                blur: "Full frame with blurred fill — nothing lost",
+                headline: "Big persistent title card above the full frame",
+                stack: "Two speakers stacked (needs 2 people)",
+              }[l]
+            }
+            className={`flex-1 rounded-md border px-1 py-1 text-[11px] transition-colors ${
+              layout === l
+                ? "border-amber-500 bg-amber-500/10 text-amber-300"
+                : "border-neutral-800 text-neutral-400 hover:border-neutral-600"
+            }`}
+          >
+            {l}
+          </button>
+        ))}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">

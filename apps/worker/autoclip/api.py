@@ -763,6 +763,9 @@ def clip_feedback(clip_id: int, body: FeedbackIn):
             clip.end_time = float(body.edit_delta.get("end_time", clip.end_time))
             clip.hook = body.edit_delta.get("hook", clip.hook)
             clip.caption = body.edit_delta.get("caption", clip.caption)
+            if body.edit_delta.get("layout") in ("crop", "blur",
+                                                 "headline", "stack"):
+                clip.layout = body.edit_delta["layout"]
         import json as _json
         s.add(db.Feedback(clip_id=clip_id, decision=body.decision,
                           edit_delta=_json.dumps(body.edit_delta)))
