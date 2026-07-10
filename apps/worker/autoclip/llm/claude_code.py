@@ -16,15 +16,21 @@ class ClaudeCodeError(RuntimeError):
     pass
 
 
-def ask(prompt: str) -> str:
-    """Send one prompt, return Claude's raw text reply."""
+def ask(prompt: str, allow_read: bool = False, max_turns: int = 1) -> str:
+    """Send one prompt, return Claude's raw text reply.
+
+    allow_read grants ONLY the Read tool (keyframe description needs to
+    open image files); everything else stays tool-less text reasoning.
+    """
     cmd = [
         config.CLAUDE_BINARY, "-p",
         "--output-format", "json",
         "--model", config.CLAUDE_MODEL,
-        "--max-turns", "1",
+        "--max-turns", str(max_turns),
         "--strict-mcp-config", "--mcp-config", '{"mcpServers": {}}',
     ]
+    if allow_read:
+        cmd += ["--allowedTools", "Read"]
     try:
         proc = subprocess.run(
             cmd, input=prompt, capture_output=True, text=True,

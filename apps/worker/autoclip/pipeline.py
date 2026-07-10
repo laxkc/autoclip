@@ -234,17 +234,25 @@ def run_analysis(source: Path, preset_name: str, rights: str,
                                nominations=nominations,
                                pool_override=pool_override, force=force)
 
-    # SAM 3 track enrichment (docs/10): visual event strings on the windows
-    # Claude is about to score — only for visually-driven videos
-    if (profile and profile.visual_subjects and not no_llm
-            and (sum(s.end - s.start for s in transcript.segments)
-                 / max(meta.duration, 1.0)) < config.SAM3_SPEECH_COVERAGE_MAX
-            and sam3.available()):
-        sv_id = sam3.ensure_video(lib, meta)
-        if sv_id:
-            sam3.enrich_candidates(lib, sv_id, cand_list.candidates,
-                                   profile.visual_subjects)
-            lib.write_model(lib.candidates, cand_list)
+    # visual layers for silent/low-speech footage (docs/10):
+    # SAM3 tracks say WHERE things move; keyframe descriptions say WHAT
+    # is happening — together they replace the missing transcript
+    visually_driven = (
+        profile is not None and not no_llm
+        and (sum(s.end - s.start for s in transcript.segments)
+             / max(meta.duration, 1.0)) < config.SAM3_SPEECH_COVERAGE_MAX)
+    if visually_driven:
+        if profile.visual_subjects and sam3.available():
+            sv_id = sam3.ensure_video(lib, meta)
+            if sv_id:
+                sam3.enrich_candidates(lib, sv_id, cand_list.candidates,
+                                       profile.visual_subjects)
+        descs = adapter.describe_keyframes(lib, meta, cand_list.candidates)
+        for c in cand_list.candidates:
+            desc = descs.get(f"{c.start:.1f}-{c.end:.1f}")
+            if desc and not c.transcript_excerpt:
+                c.transcript_excerpt = f"[what the frame shows] {desc}"
+        lib.write_model(lib.candidates, cand_list)
 
     report("scoring", STAGE_PCT["candidates"])
     fallback = False

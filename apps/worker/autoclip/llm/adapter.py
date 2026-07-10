@@ -190,6 +190,61 @@ Reply with ONLY the hook text — no quotes, no explanation."""
     return hook
 
 
+def describe_keyframes(lib: VideoLibrary, meta: VideoMeta,
+                       candidates: list[Candidate]) -> dict[str, str]:
+    """One-line visual description of each candidate's midpoint frame —
+    the semantic layer for silent footage (tracks say WHERE, this says
+    WHAT). Batched, cached in keyframes.json; failures leave gaps."""
+    import subprocess
+
+    cache_path = lib.root / "keyframes.json"
+    cache: dict[str, str] = (
+        __import__("json").loads(cache_path.read_text())
+        if cache_path.exists() else {})
+
+    todo = []
+    for c in candidates:
+        key = f"{c.start:.1f}-{c.end:.1f}"
+        if key in cache:
+            continue
+        frame = lib.frames_dir / f"kf_{key}.jpg"
+        if not frame.exists():
+            ffmpeg_bin, _ = config.ffmpeg_paths()
+            mid = (c.start + c.end) / 2
+            try:
+                subprocess.run(
+                    [ffmpeg_bin, "-y", "-v", "error", "-ss", f"{mid:.2f}",
+                     "-i", str(lib.source), "-frames:v", "1",
+                     "-vf", "scale=640:-2", "-q:v", "5", str(frame)],
+                    check=True, timeout=60)
+            except (subprocess.SubprocessError, OSError):
+                continue
+        todo.append((key, frame))
+
+    batch = 8
+    for i in range(0, len(todo), batch):
+        chunk = todo[i:i + batch]
+        listing = "\n".join(f"{n + 1}. {p}" for n, (_, p) in enumerate(chunk))
+        prompt = f"""These are frames from "{meta.title}". Read each image file, then describe each in ONE short sentence: what is happening, who/what is visible, any action. Be concrete; no speculation beyond the frame.
+
+FILES
+{listing}
+
+OUTPUT
+Respond with ONLY a JSON array of {len(chunk)} strings, in the same order."""
+        try:
+            reply = claude_code.ask(prompt, allow_read=True,
+                                    max_turns=len(chunk) + 4)
+            descs = claude_code.extract_json_array(reply)
+            for (key, _), desc in zip(chunk, descs):
+                if isinstance(desc, str) and desc.strip():
+                    cache[key] = desc.strip()[:300]
+        except claude_code.ClaudeCodeError as e:
+            log.warning("keyframe batch failed: %s", e)
+    cache_path.write_text(__import__("json").dumps(cache, indent=2))
+    return cache
+
+
 def mine_line(meta: VideoMeta, transcript_text: str, profile: VideoProfile,
               category_slug: str,
               exclude: list[tuple[float, float]]) -> list["MinedMoment"]:
