@@ -397,6 +397,58 @@ def clip_thumbnail(clip_id: int):
     return FileResponse(thumb, media_type="image/jpeg")
 
 
+@app.get("/clips/{clip_id}/music-preview")
+def clip_music_preview(clip_id: int, mood: str):
+    """The exact music file the render would pick for this clip, so the
+    preview plays what the export will sound like (docs/13)."""
+    from .stages.render import _pick_music
+    s = db.session()
+    try:
+        clip = s.get(db.Clip, clip_id)
+    finally:
+        s.close()
+    if not clip:
+        raise HTTPException(404, "clip not found")
+    seed = (Path(clip.render_path).name if clip.render_path
+            else f"clip_{clip_id}.mp4")
+    p = _pick_music(mood, seed=seed)
+    if not p:
+        raise HTTPException(
+            404, f"no music files in ~/AutoClip/music/{mood}/")
+    return FileResponse(p)
+
+
+@app.get("/clips/{clip_id}/translations")
+def clip_translations(clip_id: int, lang: str):
+    """Translated caption groups for the live preview. Same cache the
+    render uses (translations.json), so previewing pays the Claude call
+    once and the render reuses it."""
+    from . import subtitles as subs
+    from .llm import adapter
+    from .schemas import Transcript
+    s = db.session()
+    try:
+        clip = s.get(db.Clip, clip_id)
+    finally:
+        s.close()
+    if not clip:
+        raise HTTPException(404, "clip not found")
+    lib = VideoLibrary(clip.video_id)
+    if not lib.transcript.exists():
+        raise HTTPException(404, "no transcript yet")
+    transcript = Transcript.model_validate(lib.read_json(lib.transcript))
+    style = (clip.caption_style
+             or config.runtime_settings()["caption_style_default"])
+    groups = subs.caption_groups(
+        transcript, clip.start_time, clip.end_time, style)
+    texts = [" ".join(w.word for w in g) for g in groups]
+    out = adapter.translate_captions(
+        lib, f"{clip.start_time:.1f}-{clip.end_time:.1f}", texts, lang)
+    if out is None:
+        raise HTTPException(503, "translation unavailable — try again")
+    return {"texts": out}
+
+
 @app.get("/videos/{video_id}/profile")
 def get_profile(video_id: str):
     """The AI's understanding of the video + its invented categories."""

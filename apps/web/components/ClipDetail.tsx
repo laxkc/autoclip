@@ -120,6 +120,11 @@ export default function ClipDetail({
   const [effects, setEffects] = useState(clip.effects || {});
   const [busy, setBusy] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // live effects preview (docs/13): music bed, punch pulse, translations
+  const musicRef = useRef<HTMLAudioElement>(null);
+  const [punched, setPunched] = useState(false);
+  const [translations, setTranslations] = useState<string[] | null>(null);
+  const [translating, setTranslating] = useState(false);
   const toast = useToast();
 
   // scrubber domain: clip window ±8s so trim handles can grow the window
@@ -144,7 +149,60 @@ export default function ClipDetail({
       v.pause();
       v.currentTime = clip.start_time;
     }
+    musicRef.current?.pause();
   }, [clip.id, clip.hook, clip.caption, clip.start_time, clip.end_time]);
+
+  // punch-zoom preview: periodic 1.13x pulse while playing (render puts
+  // them at real audio spikes; the preview shows the feel)
+  useEffect(() => {
+    if (!playing || !effects.punch_zoom || layout !== "crop") return;
+    const iv = setInterval(() => {
+      setPunched(true);
+      setTimeout(() => setPunched(false), 350);
+    }, 3500);
+    return () => {
+      clearInterval(iv);
+      setPunched(false);
+    };
+  }, [playing, effects.punch_zoom, layout]);
+
+  // keep the music bed in lockstep with playback + mood changes
+  useEffect(() => {
+    const m = musicRef.current;
+    if (!m) return;
+    if (playing && effects.music) {
+      m.volume = 0.22;
+      m.play().catch(() => {});
+    } else {
+      m.pause();
+    }
+  }, [effects.music, playing]);
+
+  // translated caption preview — same server cache the render uses,
+  // so the Claude call is paid once
+  useEffect(() => {
+    const lang = effects.caption_lang;
+    if (!lang) {
+      setTranslations(null);
+      setTranslating(false);
+      return;
+    }
+    let dead = false;
+    setTranslating(true);
+    setTranslations(null);
+    fetch(`/api/clips/${clip.id}/translations?lang=${lang}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!dead) setTranslations(d?.texts ?? null);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!dead) setTranslating(false);
+      });
+    return () => {
+      dead = true;
+    };
+  }, [effects.caption_lang, clip.id, capStyle]);
 
   const snap = (v: number) => {
     if (!wordTimes.length) return Math.round(v * 100) / 100;
@@ -186,23 +244,34 @@ export default function ClipDetail({
   const togglePlay = () => {
     const v = videoRef.current;
     if (!v) return;
+    const m = musicRef.current;
     if (playing) {
       v.pause();
+      m?.pause();
       setPlaying(false);
       return;
     }
     if (v.currentTime < start || v.currentTime >= end) v.currentTime = start;
     v.play();
+    if (m) {
+      m.volume = 0.22; // MUSIC_VOLUME — render ducks it under speech
+      m.currentTime = 0;
+      m.play().catch(() => {}); // no files for this mood → silent
+    }
     setPlaying(true);
     const tick = () => {
       setNow(v.currentTime);
       if (v.currentTime >= end) {
         v.pause();
+        musicRef.current?.pause();
         setPlaying(false);
         return;
       }
       if (!v.paused) requestAnimationFrame(tick);
-      else setPlaying(false);
+      else {
+        musicRef.current?.pause();
+        setPlaying(false);
+      }
     };
     requestAnimationFrame(tick);
   };
@@ -382,15 +451,15 @@ export default function ClipDetail({
             ref={videoRef}
             src={`/api/videos/${clip.video_id}/file`}
             preload="metadata"
-            className={
+            className={`transition-transform duration-150 ease-out ${
               layout === "crop"
-                ? "h-full w-full object-cover"
+                ? `h-full w-full object-cover ${punched ? "scale-[1.13]" : ""}`
                 : layout === "headline"
                   ? "relative top-[30%] h-auto w-full object-contain"
                   : layout === "stack"
                     ? "h-1/2 w-full object-cover object-left"
                     : "relative top-1/2 h-auto w-full -translate-y-1/2 object-contain"
-            }
+            }`}
             onLoadedMetadata={(e) => {
               e.currentTarget.currentTime = start;
             }}
@@ -427,23 +496,61 @@ export default function ClipDetail({
                   "-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 3px 4px #000",
               }}
             >
-              {activeLine.map((w, i, arr) => {
-                const keyword =
-                  i ===
-                  arr.reduce(
-                    (best, x, xi) =>
-                      x.word.length > arr[best].word.length ? xi : best,
+              {(() => {
+                const tr = translations?.[lines.indexOf(activeLine)];
+                if (tr) {
+                  // group-timed translated line, keyword = longest token
+                  // (mirrors subtitles._translated_events)
+                  const toks = tr.split(" ");
+                  const ki = toks.reduce(
+                    (best, x, xi) => (x.length > toks[best].length ? xi : best),
                     0,
                   );
-                const lit =
-                  capStyle === "karaoke" ? now >= w.start && playing : keyword;
-                return (
-                  <span key={i} className={lit ? "text-amber-300" : "text-white"}>
-                    {w.word}{" "}
-                  </span>
-                );
-              })}
+                  return toks.map((t, i) => (
+                    <span
+                      key={i}
+                      className={i === ki ? "text-amber-300" : "text-white"}
+                    >
+                      {capStyle === "hormozi" ? t.toUpperCase() : t}{" "}
+                    </span>
+                  ));
+                }
+                return activeLine.map((w, i, arr) => {
+                  const keyword =
+                    i ===
+                    arr.reduce(
+                      (best, x, xi) =>
+                        x.word.length > arr[best].word.length ? xi : best,
+                      0,
+                    );
+                  const lit =
+                    capStyle === "karaoke" ? now >= w.start && playing : keyword;
+                  return (
+                    <span key={i} className={lit ? "text-amber-300" : "text-white"}>
+                      {w.word}{" "}
+                    </span>
+                  );
+                });
+              })()}
             </div>
+          )}
+          {effects.music && (
+            <span className="pointer-events-none absolute bottom-2 left-2 z-10 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-neutral-200">
+              <Music2 size={10} /> {effects.music}
+            </span>
+          )}
+          {translating && (
+            <span className="pointer-events-none absolute bottom-2 right-2 z-10 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-neutral-200">
+              <Languages size={10} className="animate-pulse" /> translating…
+            </span>
+          )}
+          {effects.music && (
+            <audio
+              ref={musicRef}
+              src={`/api/clips/${clip.id}/music-preview?mood=${effects.music}`}
+              preload="auto"
+              loop
+            />
           )}
           {!playing && (
             <button
