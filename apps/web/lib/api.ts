@@ -45,6 +45,8 @@ export type Clip = {
   layout: "crop" | "blur" | "headline" | "stack";
   caption_style: "hormozi" | "karaoke" | "minimal";
   template: string;
+  caption_preset: string;
+  color_preset: string;
   effects: {
     music?: string | null;
     punch_zoom?: boolean;
@@ -147,10 +149,33 @@ export const assColor = (c?: string) => {
   return m ? `#${m[3]}${m[2]}${m[1]}` : "#facc15";
 };
 
+export type CaptionPreset = {
+  label: string;
+  font?: string;
+  uppercase?: boolean;
+  fill?: string;
+  keyword_colors?: string[];
+  back_box?: boolean;
+  back_color?: string;
+  animation?: string;
+};
+
+export type ColorPreset = {
+  label: string;
+  contrast?: number;
+  saturation?: number;
+  gamma?: number;
+  warmth?: number;
+};
+
 export const api = {
-  templates: () =>
-    fetch("/api/templates").then(
-      (r) => r.json() as Promise<Record<string, Template>>,
+  presets: () =>
+    fetch("/api/presets").then(
+      (r) =>
+        r.json() as Promise<{
+          captions: Record<string, CaptionPreset>;
+          colors: Record<string, ColorPreset>;
+        }>,
     ),
   videos: () => fetch("/api/videos").then((r) => j<Video[]>(r)),
   video: (id: string) => fetch(`/api/videos/${id}`).then((r) => j<Video>(r)),

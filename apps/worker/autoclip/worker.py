@@ -13,7 +13,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from . import config, db, templates
+from . import config, db, presets
 from .library import VideoLibrary
 from .llm import adapter
 from .schemas import Candidate as CandidateModel, VideoProfile
@@ -115,18 +115,15 @@ def _run_process_job(s, job: db.Job) -> None:
         start, end = apply_trim(c, v, meta.duration)
         if overlaps_kept(start, end):
             continue
-        tpl_name = templates.for_line(v.clip_type, v.clip_label)
-        tpl = templates.apply(tpl_name) or {}
+        d = presets.for_line(v.clip_type, v.clip_label)
         s.add(db.Clip(
             video_id=video.id, candidate_id=c.id,
             start_time=round(start, 2), end_time=round(end, 2),
             clip_type=v.clip_type, category_label=v.clip_label,
-            layout=tpl.get("layout") or v.layout, score=v.score,
-            caption_style=tpl.get("caption_style") or "hormozi",
-            template=tpl_name,
-            effects=json.dumps(
-                tpl.get("effects")
-                or default_effects(v.clip_type, v.clip_label)),
+            layout=v.layout, score=v.score,
+            caption_preset=d["caption_preset"],
+            color_preset=d["color_preset"],
+            effects=json.dumps(d["effects"]),
             score_breakdown=v.breakdown.model_dump_json() if v.breakdown else "{}",
             hook=v.hook, caption=v.caption,
             title_suggestion=v.title_suggestion, reason=v.reason,
@@ -318,6 +315,8 @@ def _run_render_job(s, job: db.Job) -> None:
         caption_style=clip.caption_style or "",
         effects=json.loads(clip.effects or "{}"),
         template=clip.template or "",
+        caption_preset=clip.caption_preset or "",
+        color_preset=clip.color_preset or "",
     )
     clip.render_path = path
     clip.status = "exported"

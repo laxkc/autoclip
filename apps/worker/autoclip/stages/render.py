@@ -235,7 +235,9 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
                     caption_style: str = "",
                     effects: "dict | None" = None,
                     meta: "VideoMeta | None" = None,
-                    template: str = "") -> str:
+                    template: str = "",
+                    caption_preset: str = "",
+                    color_preset: str = "") -> str:
     """Trim + layout framing (docs/11) + subtitles + loudnorm → one MP4.
     Identical encode settings across segments so concat can stream-copy.
     Returns the layout actually used (stack may fall back to blur)."""
@@ -248,8 +250,19 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
     if meta is None:
         meta = VideoMeta.model_validate(lib.read_json(lib.meta))
 
+    from .. import presets as presets_mod
     from .. import templates as tpl_mod
     look = tpl_mod.resolve(template) if template and template != "custom" else None
+    cap_params = None
+    if caption_preset:
+        cap_params = presets_mod.captions().get(caption_preset)
+    if cap_params is None and look:
+        cap_params = look.get("captions")
+    grade_params = None
+    if color_preset:
+        grade_params = presets_mod.colors().get(color_preset)
+    if grade_params is None and look:
+        grade_params = look.get("grade")
 
     punch_times = (punch_times_from_signals(lib, start, end)
                    if effects.get("punch_zoom") else [])
@@ -285,7 +298,7 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
         subtitles.build_ass(transcript, start, end, hook, layout=layout,
                             caption_style=caption_style,
                             translations=translations,
-                            template_captions=(look or {}).get("captions")))
+                            template_captions=cap_params))
 
     ffmpeg_bin, ffprobe_bin = config.ffmpeg_paths()
     has_audio = _has_audio_stream(ffprobe_bin, str(lib.source))
@@ -340,8 +353,8 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
         )
         graph = prefix + graph.replace("[0:v]", "[vfx]", 1)
 
-    if look:
-        g = look.get("grade") or {}
+    if grade_params:
+        g = grade_params
         gf = []
         if any(abs(g.get(k, 1.0) - 1.0) > 0.01
                for k in ("contrast", "saturation", "gamma")):
@@ -395,7 +408,8 @@ def render_clip(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
                 index: int, crop_x_offset: int = 0,
                 layout: str = "crop", caption_style: str = "",
                 effects: "dict | None" = None,
-                template: str = "") -> str:
+                template: str = "", caption_preset: str = "",
+                color_preset: str = "") -> str:
     if meta.rights_status == "analysis_only":
         raise RightsError(
             "video is analysis_only — rendering and export are not permitted")
@@ -406,7 +420,9 @@ def render_clip(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
     layout = _render_segment(lib, transcript, start, end, out, verdict.hook,
                              crop_x_offset, layout=layout,
                              caption_style=caption_style, effects=effects,
-                             meta=meta, template=template)
+                             meta=meta, template=template,
+                             caption_preset=caption_preset,
+                             color_preset=color_preset)
 
     sidecar = lib.clips_dir / f"clip_{index:02d}.json"
     sidecar.write_text(json.dumps({

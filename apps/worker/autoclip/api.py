@@ -449,9 +449,16 @@ def clip_translations(clip_id: int, lang: str):
     return {"texts": out}
 
 
+@app.get("/presets")
+def list_presets():
+    """Per-dimension preset galleries (docs/15)."""
+    from . import presets
+    return {"captions": presets.captions(), "colors": presets.colors()}
+
+
 @app.get("/templates")
 def list_templates():
-    """Style templates (docs/07 12a) — built-ins + user brand kit."""
+    """Legacy global templates (docs/14, superseded by /presets)."""
     from . import templates
     return templates.load()
 
@@ -868,8 +875,14 @@ def clip_feedback(clip_id: int, body: FeedbackIn):
                     clip.caption_style = tpl["caption_style"]
                     clip.effects = _json.dumps(tpl["effects"])
             elif any(k in body.edit_delta for k in
-                     ("layout", "caption_style", "effects")):
+                     ("layout", "caption_style", "effects",
+                      "caption_preset", "color_preset")):
                 clip.template = "custom"  # manual tweak leaves the template
+            from . import presets as _presets
+            if body.edit_delta.get("caption_preset") in _presets.captions():
+                clip.caption_preset = body.edit_delta["caption_preset"]
+            if body.edit_delta.get("color_preset") in _presets.colors():
+                clip.color_preset = body.edit_delta["color_preset"]
             clip.start_time = float(body.edit_delta.get("start_time", clip.start_time))
             clip.end_time = float(body.edit_delta.get("end_time", clip.end_time))
             clip.hook = body.edit_delta.get("hook", clip.hook)

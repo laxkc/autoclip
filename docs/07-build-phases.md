@@ -131,6 +131,17 @@ removed). 13b Revideo overlay engine (ASS fallback). 13c SAM3 track
 data as engine props. **Accept when:** every caption preset renders
 frame-verifiably distinct, color presets grade the footage, UI rows
 round-trip, E2E green.
+**13a ✅ ACCEPTED 2026-07-10:** 12 caption presets + 7 color presets
+(~/AutoClip/presets/*.json, user file wins). Verified without bias:
+neon/karaoke/yellow-bar frame-checked (an apparent karaoke/yellow-bar
+failure was a false alarm — caption GAP at the probed timestamp;
+isolated ASS burns + multi-timestamp probes proved all three render;
+lesson: probe multiple timestamps before declaring a caption bug).
+B&W grade verified numerically (channel spread 2.3 vs 60 on the same
+footage region). Per-dimension Style tab rows round-trip (neon+bw via
+click test); live preview applies the active color preset (CSS
+filter) and the caption preset's case/colours. Found+fixed:
+assColor(undefined) fell back to yellow, tinting non-keyword words.
 
 ## Phase 12 — Templates + Style redesign + SAM3 pack v2 (superseded by 13)
 

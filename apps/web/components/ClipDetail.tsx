@@ -8,6 +8,7 @@ import {
   LayoutTemplate,
   Lock,
   Music2,
+  Palette,
   Pause,
   Play,
   RefreshCw,
@@ -17,7 +18,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { api, assColor, Clip, fmtTime, Template, Transcript } from "@/lib/api";
+import { api, assColor, CaptionPreset, Clip, ColorPreset, fmtTime, Transcript } from "@/lib/api";
 import { cat } from "@/lib/categories";
 import ScoreRing from "@/components/ScoreRing";
 import { useToast } from "@/components/Toast";
@@ -125,32 +126,38 @@ export default function ClipDetail({
   const [punched, setPunched] = useState(false);
   const [translations, setTranslations] = useState<string[] | null>(null);
   const [translating, setTranslating] = useState(false);
-  const [tpls, setTpls] = useState<Record<string, Template>>({});
-  const [tplActive, setTplActive] = useState(clip.template || "");
-  const [customOpen, setCustomOpen] = useState(false);
+  const [capPresets, setCapPresets] = useState<Record<string, CaptionPreset>>({});
+  const [colorPresets, setColorPresets] = useState<Record<string, ColorPreset>>({});
+  const [capPreset, setCapPreset] = useState(clip.caption_preset || "");
+  const [colorPreset, setColorPreset] = useState(clip.color_preset || "");
 
   useEffect(() => {
-    api.templates().then(setTpls).catch(() => {});
+    api.presets().then((d) => {
+      setCapPresets(d.captions);
+      setColorPresets(d.colors);
+    }).catch(() => {});
   }, []);
-  useEffect(() => setTplActive(clip.template || ""), [clip.id, clip.template]);
+  useEffect(() => {
+    setCapPreset(clip.caption_preset || "");
+    setColorPreset(clip.color_preset || "");
+  }, [clip.id, clip.caption_preset, clip.color_preset]);
 
-  const applyTemplate = async (name: string) => {
-    const t = tpls[name];
-    if (!t) return;
-    setTplActive(name);
-    setLayout(t.layout);
-    setEffects({
-      ...(t.effects || {}),
-      ...(t.music ? { music: t.music } : {}),
-      ...(t.motion?.punch_zoom ? { punch_zoom: true } : {}),
-    });
+  const savePreset = async (delta: { caption_preset?: string; color_preset?: string }) => {
+    if (delta.caption_preset !== undefined) setCapPreset(delta.caption_preset);
+    if (delta.color_preset !== undefined) setColorPreset(delta.color_preset);
     try {
-      await api.feedback(clip.id, "edited", { template: name });
+      await api.feedback(clip.id, "edited", delta);
       onChanged();
     } catch (e) {
       toast(String(e), "err");
     }
   };
+
+  // CSS filter simulating a color preset (docs/15) — used on preview + chips
+  const gradeCss = (g?: ColorPreset) =>
+    g
+      ? `contrast(${g.contrast ?? 1}) saturate(${g.saturation ?? 1}) brightness(${g.gamma ?? 1}) sepia(${Math.max(0, g.warmth ?? 0) * 0.9})`
+      : "none";
   const toast = useToast();
 
   // scrubber domain: clip window ±8s so trim handles can grow the window
@@ -419,7 +426,6 @@ export default function ClipDetail({
 
   const setAndSaveLayout = async (l: (typeof LAYOUTS)[number]) => {
     setLayout(l);
-    setTplActive("custom");
     try {
       await api.feedback(clip.id, "edited", { layout: l });
       onChanged();
@@ -431,7 +437,6 @@ export default function ClipDetail({
   const saveEffects = async (delta: Partial<Clip["effects"]>) => {
     const next = { ...effects, ...delta };
     setEffects(next);
-    setTplActive("custom");
     try {
       await api.feedback(clip.id, "edited", { effects: next });
       onChanged();
@@ -442,7 +447,6 @@ export default function ClipDetail({
 
   const setAndSaveCapStyle = async (cs: (typeof CAP_STYLES)[number]) => {
     setCapStyle(cs);
-    setTplActive("custom");
     try {
       await api.feedback(clip.id, "edited", { caption_style: cs });
       onChanged();
@@ -489,6 +493,7 @@ export default function ClipDetail({
                     ? "h-1/2 w-full object-cover object-left"
                     : "relative top-1/2 h-auto w-full -translate-y-1/2 object-contain"
             }`}
+            style={{ filter: gradeCss(colorPresets[colorPreset]) }}
             onLoadedMetadata={(e) => {
               e.currentTarget.currentTime = start;
             }}
@@ -544,6 +549,7 @@ export default function ClipDetail({
                     </span>
                   ));
                 }
+                const cp = capPresets[capPreset];
                 return activeLine.map((w, i, arr) => {
                   const keyword =
                     i ===
@@ -553,10 +559,22 @@ export default function ClipDetail({
                       0,
                     );
                   const lit =
-                    capStyle === "karaoke" ? now >= w.start && playing : keyword;
+                    cp?.animation === "karaoke"
+                      ? now >= w.start && playing
+                      : keyword;
+                  const word = cp?.uppercase ? w.word.toUpperCase() : w.word;
                   return (
-                    <span key={i} className={lit ? "text-amber-300" : "text-white"}>
-                      {w.word}{" "}
+                    <span
+                      key={i}
+                      style={{
+                        color: lit
+                          ? assColor(cp?.keyword_colors?.[0])
+                          : cp?.fill
+                            ? assColor(cp.fill)
+                            : "#fff",
+                      }}
+                    >
+                      {word}{" "}
                     </span>
                   );
                 });
@@ -716,83 +734,12 @@ export default function ClipDetail({
       {tab === "style" && (
         <div className="space-y-4">
           <div>
-            <div className="flex items-center justify-between">
-              <Kicker icon={LayoutTemplate} label="Templates" />
-              {tplActive === "custom" && (
-                <span className="text-[10px] text-amber-400">custom</span>
-              )}
-            </div>
-            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-              {Object.entries(tpls).map(([name, t]) => (
-                <button
-                  key={name}
-                  onClick={() => applyTemplate(name)}
-                  className={`relative h-16 overflow-hidden rounded-lg border text-left transition-colors ${
-                    tplActive === name
-                      ? "border-amber-500 ring-1 ring-amber-500"
-                      : "border-neutral-800 hover:border-neutral-600"
-                  }`}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={`/api/clips/${clip.id}/thumbnail`}
-                    alt=""
-                    className={`absolute inset-0 h-full w-full object-cover ${
-                      t.layout === "blur" ? "blur-[2px]" : ""
-                    }`}
-                    style={{
-                      filter: `contrast(${t.grade?.contrast ?? 1}) saturate(${
-                        t.grade?.saturation ?? 1
-                      }) brightness(${
-                        (t.grade?.gamma ?? 1) *
-                        (t.effects?.spotlight ? 0.55 : 0.8)
-                      }) sepia(${Math.max(0, t.grade?.warmth ?? 0)})`,
-                    }}
-                  />
-                  <span
-                    className={`absolute left-1.5 top-1.5 text-[9px] leading-none ${
-                      t.captions?.uppercase ? "font-black" : "font-medium"
-                    } ${t.captions?.back_box ? "bg-black/80 px-1" : ""}`}
-                    style={{
-                      color: assColor(t.captions?.keyword_colors?.[0]),
-                      textShadow: "0 1px 3px #000",
-                    }}
-                  >
-                    {t.captions?.uppercase ? "BIG BOLD" : "Caption"}
-                  </span>
-                  <span className="absolute bottom-1 left-1.5 right-1.5 truncate text-[10px] font-medium text-white" style={{ textShadow: "0 1px 3px #000" }}>
-                    {t.label}
-                  </span>
-                  {t.effects?.music && (
-                    <Music2 size={9} className="absolute bottom-1.5 right-1.5 text-white/80" />
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-          <button
-            onClick={() => setCustomOpen(!customOpen)}
-            className="flex w-full items-center justify-between rounded-md border border-neutral-800 px-2.5 py-1.5 text-xs text-neutral-400 transition-colors hover:border-neutral-600 hover:text-neutral-200"
-          >
-            Customize
-            <span className="text-neutral-600">{customOpen ? "−" : "+"}</span>
-          </button>
-          {customOpen && (<>
-          <div>
             <Kicker icon={LayoutTemplate} label="Layout" />
             <div className="mt-1.5 flex gap-1">
               {LAYOUTS.map((l) => (
                 <button
                   key={l}
                   onClick={() => setAndSaveLayout(l)}
-                  title={
-                    {
-                      crop: "Full-bleed, subject-tracked crop",
-                      blur: "Full frame with blurred fill — nothing lost",
-                      headline: "Persistent title card above the full frame",
-                      stack: "Two speakers stacked (needs 2 people)",
-                    }[l]
-                  }
                   className={`flex-1 ${pill(layout === l)}`}
                 >
                   {l}
@@ -811,21 +758,65 @@ export default function ClipDetail({
           </div>
           <div>
             <Kicker icon={Type} label="Captions" />
-            <div className="mt-1.5 flex gap-1">
-              {CAP_STYLES.map((cs) => (
+            <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+              {Object.entries(capPresets).map(([name, cp]) => (
                 <button
-                  key={cs}
-                  onClick={() => setAndSaveCapStyle(cs)}
-                  title={
-                    {
-                      hormozi: "Word-by-word bold uppercase, highlighted keyword — the pro standard",
-                      karaoke: "3-word lines, active word fills as spoken",
-                      minimal: "Calm mixed-case with keyword emphasis",
-                    }[cs]
-                  }
-                  className={`flex-1 ${pill(capStyle === cs)}`}
+                  key={name}
+                  onClick={() => savePreset({ caption_preset: name })}
+                  title={cp.label}
+                  className={`flex h-14 flex-col items-center justify-center gap-1 rounded-lg border transition-colors ${
+                    capPreset === name
+                      ? "border-amber-500 ring-1 ring-amber-500"
+                      : "border-neutral-800 hover:border-neutral-600"
+                  }`}
+                  style={{ background: "#18181b" }}
                 >
-                  {cs}
+                  <span
+                    className={`px-1 text-[11px] leading-none ${
+                      cp.font?.includes("Black") ? "font-black" : "font-medium"
+                    } ${cp.back_box ? "rounded-sm px-1.5 py-0.5" : ""}`}
+                    style={{
+                      color: assColor(cp.fill || cp.keyword_colors?.[0]),
+                      background: cp.back_box
+                        ? assColor(cp.back_color)
+                        : undefined,
+                      textShadow: cp.back_box ? undefined : "0 1px 2px #000",
+                    }}
+                  >
+                    {cp.uppercase ? "WORD" : "Word"}
+                  </span>
+                  <span className="text-[9px] text-neutral-500">{cp.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <Kicker icon={Palette} label="Color" />
+            <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+              {Object.entries(colorPresets).map(([name, g]) => (
+                <button
+                  key={name}
+                  onClick={() => savePreset({ color_preset: name })}
+                  title={g.label}
+                  className={`relative h-14 overflow-hidden rounded-lg border transition-colors ${
+                    colorPreset === name
+                      ? "border-amber-500 ring-1 ring-amber-500"
+                      : "border-neutral-800 hover:border-neutral-600"
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={`/api/clips/${clip.id}/thumbnail`}
+                    alt=""
+                    className="absolute inset-0 h-full w-full object-cover"
+                    style={{ filter: gradeCss(g) }}
+                  />
+                  <span
+                    className="absolute bottom-0.5 left-1 right-1 truncate text-[9px] text-white"
+                    style={{ textShadow: "0 1px 3px #000" }}
+                  >
+                    {g.label}
+                  </span>
                 </button>
               ))}
             </div>
@@ -837,11 +828,6 @@ export default function ClipDetail({
                 <button
                   key={m}
                   onClick={() => saveEffects({ music: m === "off" ? null : m })}
-                  title={
-                    m === "off"
-                      ? "No music bed"
-                      : `${m} bed, auto-ducked under speech`
-                  }
                   className={`flex-1 ${pill((effects.music || null) === (m === "off" ? null : m))}`}
                 >
                   {m}
@@ -875,7 +861,6 @@ export default function ClipDetail({
             <div className="mt-1.5 grid grid-cols-4 gap-1">
               <button
                 onClick={() => saveEffects({ caption_lang: null })}
-                title="Captions in the spoken language"
                 className={pill(!effects.caption_lang)}
               >
                 original
@@ -884,7 +869,7 @@ export default function ClipDetail({
                 <button
                   key={code}
                   onClick={() => saveEffects({ caption_lang: code })}
-                  title={`AI-translated ${name} captions, timed to speech`}
+                  title={`AI-translated ${name} captions`}
                   className={`uppercase ${pill(effects.caption_lang === code)}`}
                 >
                   {code}
@@ -916,19 +901,13 @@ export default function ClipDetail({
                 <div>
                   <p className="text-xs text-neutral-500">Motion trails</p>
                   <p className="text-[10px] text-neutral-700">
-                    Echoes of the subject in motion
+                    Unlocks when your SAM 3 service returns pixel masks
                   </p>
                 </div>
                 <Switch on={false} disabled />
               </div>
             </div>
-            <p className="mt-2 text-[10px] leading-relaxed text-neutral-600">
-              Spotlight/blur follow the SAM 3 tracked subject (needs your
-              GPU tunnel up at render time). Trails unlock when the
-              service returns pixel masks (spec in docs/10).
-            </p>
           </div>
-          </>)}
         </div>
       )}
 

@@ -177,13 +177,17 @@ def _caption_style_line(caption_style: str, align: int, margin: int) -> str:
 
 
 def _v2_style_line(cap: dict, align: int, low_margin: int) -> str:
-    """Template-look caption style (docs/14) — fully parameterized."""
+    """Parameterized caption style (docs/15) — every preset param maps
+    to an ASS style field."""
     margin = {"low": low_margin, "mid": 800, "high": 1250}.get(
         cap.get("position", "low"), low_margin)
     border = 4 if cap.get("back_box") else 1
+    fill = (cap.get("fill") or "&H00FFFFFF&").strip("&") 
+    outline_c = (cap.get("outline_color") or "&H00000000&").strip("&")
+    back_c = (cap.get("back_color") or "&H80000000").strip("&")
     return (f"Style: Caption,{cap.get('font', 'Arial')},"
-            f"{cap.get('size', 90)},&H00FFFFFF,&H00FFFFFF,&H00000000,"
-            f"&H80000000,-1,0,0,0,100,100,0,0,{border},"
+            f"{cap.get('size', 90)},&{fill},&H00FFFFFF,&{outline_c},"
+            f"&{back_c},-1,0,0,0,100,100,0,0,{border},"
             f"{cap.get('outline', 5)},{cap.get('shadow', 2)},"
             f"{align},60,60,{margin},1")
 
@@ -193,8 +197,10 @@ def _v2_events(words: list[Word], clip_start: float,
     """Template-look caption events: grouping/uppercase/colour rotation/
     pop animation from the look's captions dict."""
     colours = cap.get("keyword_colors") or ["&H0000E5FF&"]
+    fill = cap.get("fill") or "&H00FFFFFF&"
     pop = ("{\\fscx70\\fscy70\\t(0,60,\\fscx100\\fscy100)}"
            if cap.get("animation") == "pop" else "")
+    karaoke = cap.get("animation") == "karaoke"
     events = []
     for gi, group in enumerate(_groups(words, int(cap.get("grouping", 3)))):
         ki = _keyword_index(group)
@@ -203,8 +209,11 @@ def _v2_events(words: list[Word], clip_start: float,
         for i, w in enumerate(group):
             token = _escape(w.word.upper() if cap.get("uppercase")
                             else w.word)
-            if i == ki:
-                parts.append(f"{{\\c{colour}}}{token}{{\\c&H00FFFFFF&}}")
+            if karaoke:
+                dur_cs = max(1, int((w.end - w.start) * 100))
+                parts.append(f"{{\\kf{dur_cs}}}{token}")
+            elif i == ki:
+                parts.append(f"{{\\c{colour}}}{token}{{\\c{fill}}}")
             else:
                 parts.append(token)
         events.append((group[0].start - clip_start,
