@@ -4,11 +4,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   Download,
+  Languages,
+  LayoutTemplate,
+  Lock,
+  Music2,
   Pause,
   Play,
   RefreshCw,
   Trash2,
+  Type,
   X,
+  Zap,
+  type LucideIcon,
 } from "lucide-react";
 import { api, Clip, fmtTime, Transcript } from "@/lib/api";
 import { cat } from "@/lib/categories";
@@ -27,6 +34,61 @@ function captionLines(words: Word[], per: number): Word[][] {
 const LAYOUTS = ["crop", "blur", "headline", "stack"] as const;
 const CAP_STYLES = ["hormozi", "karaoke", "minimal"] as const;
 const TABS = ["edit", "style", "info"] as const;
+const MOODS = ["off", "chill", "upbeat", "tense", "emotional"] as const;
+const LANGS: [string, string][] = [
+  ["es", "Español"],
+  ["fr", "Français"],
+  ["de", "Deutsch"],
+  ["pt", "Português"],
+  ["hi", "हिन्दी"],
+  ["ja", "日本語"],
+];
+
+// docs/12: section header = lucide icon + uppercase kicker
+function Kicker({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
+  return (
+    <span className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-neutral-500">
+      <Icon size={12} strokeWidth={2.25} />
+      {label}
+    </span>
+  );
+}
+
+// docs/12: booleans are switches, never native checkboxes
+function Switch({
+  on,
+  onChange,
+  disabled = false,
+}: {
+  on: boolean;
+  onChange?: (v: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      role="switch"
+      aria-checked={on}
+      disabled={disabled}
+      onClick={() => onChange?.(!on)}
+      className={`relative h-5 w-9 shrink-0 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 ${
+        on ? "bg-amber-500" : "bg-neutral-700"
+      } ${disabled ? "cursor-not-allowed opacity-40" : "hover:brightness-110"}`}
+    >
+      <span
+        className={`absolute top-0.5 left-0 h-4 w-4 rounded-full bg-white shadow transition-transform ${
+          on ? "translate-x-[18px]" : "translate-x-0.5"
+        }`}
+      />
+    </button>
+  );
+}
+
+const pill = (active: boolean) =>
+  `rounded-md border px-1 py-1.5 text-[11px] capitalize transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 ${
+    active
+      ? "border-amber-500 bg-amber-500/10 text-amber-300"
+      : "border-neutral-800 text-neutral-400 hover:border-neutral-600 hover:text-neutral-200"
+  }`;
 
 // The selected clip's workbench (docs/12): device-frame 9:16 canvas,
 // scrubber with word-snap trim handles, Edit/Style/Info tabs, and
@@ -516,11 +578,9 @@ export default function ClipDetail({
       )}
 
       {tab === "style" && (
-        <div className="space-y-3">
+        <div className="space-y-4">
           <div>
-            <span className="text-xs font-medium uppercase tracking-wide text-neutral-500">
-              Layout
-            </span>
+            <Kicker icon={LayoutTemplate} label="Layout" />
             <div className="mt-1.5 flex gap-1">
               {LAYOUTS.map((l) => (
                 <button
@@ -534,21 +594,24 @@ export default function ClipDetail({
                       stack: "Two speakers stacked (needs 2 people)",
                     }[l]
                   }
-                  className={`flex-1 rounded-md border px-1 py-1.5 text-[11px] transition-colors ${
-                    layout === l
-                      ? "border-amber-500 bg-amber-500/10 text-amber-300"
-                      : "border-neutral-800 text-neutral-400 hover:border-neutral-600"
-                  }`}
+                  className={`flex-1 ${pill(layout === l)}`}
                 >
                   {l}
                 </button>
               ))}
             </div>
+            {layout === "stack" &&
+              clip.render_path &&
+              clip.render_settings?.layout_rendered &&
+              clip.render_settings.layout_rendered !== "stack" && (
+                <p className="mt-1.5 rounded-md border border-amber-800/60 bg-amber-950/40 px-2.5 py-1.5 text-xs text-amber-300">
+                  Rendered as <b>{clip.render_settings.layout_rendered}</b> —
+                  couldn&apos;t find two people for the stack layout.
+                </p>
+              )}
           </div>
           <div>
-            <span className="text-xs font-medium uppercase tracking-wide text-neutral-500">
-              Captions
-            </span>
+            <Kicker icon={Type} label="Captions" />
             <div className="mt-1.5 flex gap-1">
               {CAP_STYLES.map((cs) => (
                 <button
@@ -561,11 +624,7 @@ export default function ClipDetail({
                       minimal: "Calm mixed-case with keyword emphasis",
                     }[cs]
                   }
-                  className={`flex-1 rounded-md border px-1 py-1.5 text-[11px] transition-colors ${
-                    capStyle === cs
-                      ? "border-amber-500 bg-amber-500/10 text-amber-300"
-                      : "border-neutral-800 text-neutral-400 hover:border-neutral-600"
-                  }`}
+                  className={`flex-1 ${pill(capStyle === cs)}`}
                 >
                   {cs}
                 </button>
@@ -573,77 +632,91 @@ export default function ClipDetail({
             </div>
           </div>
           <div>
-            <span className="text-xs font-medium uppercase tracking-wide text-neutral-500">
-              Effects
-            </span>
-            <div className="mt-1.5 space-y-2">
-              <label className="flex items-center justify-between text-xs text-neutral-300">
-                Music bed
-                <select
-                  value={effects.music || "off"}
-                  onChange={(e) => saveEffects({ music: e.target.value })}
-                  className="rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs"
-                >
-                  {["off", "chill", "upbeat", "tense", "emotional"].map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex items-center justify-between text-xs text-neutral-300">
-                Punch zooms at audio spikes
-                <input
-                  type="checkbox"
-                  checked={!!effects.punch_zoom}
-                  onChange={(e) => saveEffects({ punch_zoom: e.target.checked })}
-                />
-              </label>
-              <label className="flex items-center justify-between text-xs text-neutral-300">
-                Caption language
-                <select
-                  value={effects.caption_lang || ""}
-                  onChange={(e) =>
-                    saveEffects({ caption_lang: e.target.value || null })
+            <Kicker icon={Music2} label="Music" />
+            <div className="mt-1.5 flex gap-1">
+              {MOODS.map((m) => (
+                <button
+                  key={m}
+                  onClick={() => saveEffects({ music: m === "off" ? null : m })}
+                  title={
+                    m === "off"
+                      ? "No music bed"
+                      : `${m} bed, auto-ducked under speech`
                   }
-                  className="rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs"
+                  className={`flex-1 ${pill((effects.music || null) === (m === "off" ? null : m))}`}
                 >
-                  <option value="">original</option>
-                  {["es", "fr", "de", "pt", "hi", "ja"].map((l) => (
-                    <option key={l} value={l}>
-                      {l}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {(["spotlight", "bg_blur", "trails"] as const).map((k) => (
-                <label
-                  key={k}
-                  title="Needs mask support on your SAM3 GPU service (spec in docs/10)"
-                  className="flex items-center justify-between text-xs text-neutral-600"
-                >
-                  {k === "spotlight"
-                    ? "Subject spotlight"
-                    : k === "bg_blur"
-                      ? "Background blur"
-                      : "Motion trails"}{" "}
-                  · needs GPU masks
-                  <input type="checkbox" disabled checked={false} />
-                </label>
+                  {m}
+                </button>
               ))}
-              <p className="text-[10px] leading-relaxed text-neutral-600">
-                Music: drop royalty-free files in ~/AutoClip/music/&lt;mood&gt;/
-              </p>
             </div>
-          </div>
-          {clip.render_path &&
-            clip.render_settings?.layout_rendered &&
-            clip.render_settings.layout_rendered !== clip.layout && (
-              <p className="rounded-md border border-amber-800/60 bg-amber-950/40 px-2.5 py-1.5 text-xs text-amber-300">
-                Rendered as <b>{clip.render_settings.layout_rendered}</b> —
-                couldn&apos;t find two people for the stack layout.
+            {effects.music && (
+              <p className="mt-1 text-[10px] leading-relaxed text-neutral-600">
+                Ducks automatically under speech · uses your files in
+                ~/AutoClip/music/{effects.music}/
               </p>
             )}
+          </div>
+          <div>
+            <Kicker icon={Zap} label="Motion" />
+            <div className="mt-1.5 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs text-neutral-300">Punch zooms</p>
+                <p className="text-[10px] text-neutral-600">
+                  Snap 1.13× zoom hits at audio spikes
+                </p>
+              </div>
+              <Switch
+                on={!!effects.punch_zoom}
+                onChange={(v) => saveEffects({ punch_zoom: v })}
+              />
+            </div>
+          </div>
+          <div>
+            <Kicker icon={Languages} label="Caption language" />
+            <div className="mt-1.5 grid grid-cols-4 gap-1">
+              <button
+                onClick={() => saveEffects({ caption_lang: null })}
+                title="Captions in the spoken language"
+                className={pill(!effects.caption_lang)}
+              >
+                original
+              </button>
+              {LANGS.map(([code, name]) => (
+                <button
+                  key={code}
+                  onClick={() => saveEffects({ caption_lang: code })}
+                  title={`AI-translated ${name} captions, timed to speech`}
+                  className={`uppercase ${pill(effects.caption_lang === code)}`}
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="rounded-lg border border-neutral-800/80 bg-neutral-900/40 p-2.5">
+            <Kicker icon={Lock} label="Mask effects" />
+            <div className="mt-2 space-y-2">
+              {(
+                [
+                  ["spotlight", "Subject spotlight", "Dim everything but the subject"],
+                  ["bg_blur", "Background blur", "Cinematic depth behind the subject"],
+                  ["trails", "Motion trails", "Echoes of the subject in motion"],
+                ] as const
+              ).map(([k, label, sub]) => (
+                <div key={k} className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs text-neutral-500">{label}</p>
+                    <p className="text-[10px] text-neutral-700">{sub}</p>
+                  </div>
+                  <Switch on={false} disabled />
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 text-[10px] leading-relaxed text-neutral-600">
+              Unlocks when your SAM 3 GPU service returns masks (spec in
+              docs/10).
+            </p>
+          </div>
         </div>
       )}
 

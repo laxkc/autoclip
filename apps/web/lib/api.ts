@@ -45,7 +45,7 @@ export type Clip = {
   layout: "crop" | "blur" | "headline" | "stack";
   caption_style: "hormozi" | "karaoke" | "minimal";
   effects: {
-    music?: string;
+    music?: string | null;
     punch_zoom?: boolean;
     caption_lang?: string | null;
     spotlight?: boolean;

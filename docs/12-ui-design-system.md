@@ -50,6 +50,28 @@ Gear popover in the nav → persisted server-side in
 Render reads settings.json at render time (env vars remain as overrides).
 Set the channel's look once instead of per clip.
 
+## Style tab control anatomy (Phase 10 polish)
+
+No native form controls in the properties panel — native `<select>` /
+`<input type=checkbox>` read as "unstyled webpage", not a pro tool.
+Every Style control is one of three shapes:
+
+- **Pill group** — mutually exclusive choice (layout, caption style,
+  music mood, caption language). Selected pill: amber border + tint.
+  Language pills are uppercase codes with the full language as tooltip.
+- **Switch** — boolean (punch zooms, mask effects). Custom `role=switch`
+  track/knob, amber when on; disabled = 40% opacity + not-allowed cursor.
+- **Section kicker** — every section header is icon + uppercase label
+  (lucide, 12px): Layout, Type, Music2, Zap, Languages, Lock.
+
+Gated features (SAM 3 mask effects) live in a bordered sub-card with a
+Lock kicker and one plain-language line about what unlocks them — they
+advertise the roadmap instead of looking broken. Helper notes (e.g. the
+music drop-folder) are single 10px lines under their own section, not
+global footnotes. The "rendered as X" fallback warning shows only while
+the selected layout is the one that fell back (a stale warning about a
+layout the user already left is noise).
+
 ## Consistency tokens
 
 - Radius: `rounded-md` controls, `rounded-xl` cards/panels, bezel `2rem`.
