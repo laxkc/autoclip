@@ -20,6 +20,7 @@ TikTok / Reels / Shorts. Runs entirely on the local machine (Apple M4, 16 GB).
 | `docs/10-sam3-service-api.md` | SAM 3 GPU service contract + live integration status |
 | `docs/11-adaptive-layouts.md` | Four render layouts, AI-chosen per clip |
 | `docs/12-ui-design-system.md` | Properties panel anatomy, icons, score rings, brand defaults |
+| `docs/13-effects-suite.md` | Music/ducking, punch-zooms, translated captions, mask effects (gated) |
 
 ## Layout
 

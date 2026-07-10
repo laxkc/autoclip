@@ -123,6 +123,14 @@ rendered compilations/series as weekly anchors, unrendered clips flagged
 with what to render first; buttons on the Content Lines page. Phase 7
 complete — the Content Production Brain (docs/09) is fully shipped.
 
+## Phase 10 — Effects & audio suite  ◀ CURRENT (design: docs/13)
+
+Music bed + smart ducking, punch-zooms at audio spikes, denoise, animated
+hooks, translated captions, compilation xfade transitions; SAM3 mask
+effects gated on server masks (spec in docs/10).
+**Accept when:** music+punch render verified on real footage, translated
+captions frame-verified, E2E green.
+
 ## Phase 9 — UI design system  ◀ CURRENT (design: docs/12)
 
 Properties panel restructure (device-frame canvas, scrubber with word-snap

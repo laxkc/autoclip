@@ -172,6 +172,25 @@ ranges. Integrated in `autoclip/sam3.py` + pipeline:
 - fix found: videos with NO audio stream crashed the audio stage — it now
   synthesizes silence
 
+## REQUESTED: masks support on /track (for Phase 10 effects — docs/13)
+
+Probed 2026-07-10: `masks: true` is accepted but frames contain boxes
+only. To unlock spotlight / background-blur / motion-trail effects,
+extend `/track` responses when `masks: true`:
+
+```json
+{ "t": 20.5, "box": [0.45, 0.86, 0.07, 0.21],
+  "mask": {"size": [720, 1280], "counts": "<COCO RLE string>"} }
+```
+
+- COCO-style RLE (`pycocotools.mask.encode`, counts as utf-8 string),
+  size = [height, width] of the 720p stored copy.
+- Only needed at the request's fps (AutoClip interpolates by holding
+  masks between samples); expect requests at fps 4, ≤60s windows,
+  1 concept prompt when effects are the purpose.
+- Payload guidance: a 60s window at 4fps with one object ≈ 240 RLE
+  strings ≈ 1-3 MB — acceptable.
+
 ## What AutoClip will do with it (original integration plan)
 
 1. `config`: `AUTOCLIP_SAM3_URL` / `AUTOCLIP_SAM3_TOKEN`; health-probe at
