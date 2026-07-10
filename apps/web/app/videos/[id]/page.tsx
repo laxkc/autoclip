@@ -24,6 +24,7 @@ import ClipDetail from "@/components/ClipDetail";
 import ClipRow from "@/components/ClipRow";
 import Heatmap from "@/components/Heatmap";
 import PlanCard from "@/components/PlanCard";
+import { AlertTriangle } from "lucide-react";
 import RightsBadge from "@/components/RightsBadge";
 import { useToast } from "@/components/Toast";
 
@@ -151,6 +152,9 @@ export default function VideoPage({
   const [profile, setProfile] = useState<VideoProfile | null>(null);
   const [plans, setPlans] = useState<ContentPlan[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [watermark, setWatermark] = useState<{ detected: boolean } | null>(
+    null,
+  );
   const [error, setError] = useState("");
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const extrasLoaded = useRef(false);
@@ -178,6 +182,10 @@ export default function VideoPage({
           api.signals(id).then(setSignals).catch(() => {});
           api.transcript(id).then(setTranscript).catch(() => {});
           api.profile(id).then(setProfile).catch(() => {});
+          fetch(`/api/videos/${id}/watermark`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then(setWatermark)
+            .catch(() => {});
         }
       }
     } catch (e) {
@@ -271,6 +279,14 @@ export default function VideoPage({
         {undecided > 0 && (
           <span className="rounded-full bg-amber-900/40 px-2.5 py-0.5 text-xs text-amber-300">
             {undecided} to review
+          </span>
+        )}
+        {watermark?.detected && (
+          <span
+            title="The source carries a static logo/watermark — exported clips will include it. AutoClip detects marks but never removes them."
+            className="flex cursor-help items-center gap-1 rounded-full border border-amber-800/60 bg-amber-950/40 px-2.5 py-0.5 text-xs text-amber-300"
+          >
+            <AlertTriangle size={12} /> watermark in source
           </span>
         )}
       </div>

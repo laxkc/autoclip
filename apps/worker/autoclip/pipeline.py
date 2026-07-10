@@ -188,6 +188,10 @@ def run_analysis(source: Path, preset_name: str, rights: str,
     report("signals", STAGE_PCT["scenes"])
     sig = signals.run(lib, meta, transcript, scene_list, force=force)
 
+    # warn-only watermark detection (docs/07 Phase 11) — cheap, cached
+    from .stages import watermark as watermark_stage
+    watermark_stage.run(lib, force=force)
+
     # pass 1 (docs/08): understand the video, invent its categories
     profile = None
     nominations = None

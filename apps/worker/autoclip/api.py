@@ -449,6 +449,22 @@ def clip_translations(clip_id: int, lang: str):
     return {"texts": out}
 
 
+@app.get("/videos/{video_id}/watermark")
+def get_watermark(video_id: str):
+    """Warn-only watermark detection (docs/07 Phase 11). Computes and
+    caches on first request for videos processed before this existed."""
+    from .stages import watermark as watermark_stage
+    s = db.session()
+    try:
+        _video_or_404(s, video_id)
+    finally:
+        s.close()
+    lib = VideoLibrary(video_id)
+    if not lib.source.exists():
+        return {"detected": False, "regions": [], "frames_sampled": 0}
+    return watermark_stage.run(lib)
+
+
 @app.get("/videos/{video_id}/profile")
 def get_profile(video_id: str):
     """The AI's understanding of the video + its invented categories."""

@@ -123,6 +123,28 @@ rendered compilations/series as weekly anchors, unrendered clips flagged
 with what to render first; buttons on the Content Lines page. Phase 7
 complete — the Content Production Brain (docs/09) is fully shipped.
 
+## Phase 11 — Watermark detection (warn-only)  ◀ CURRENT
+
+Detect static logos/watermarks in the source so the user knows exported
+clips will carry them. HARD RULE: detection + warning ONLY — we never
+remove, blur, or cover marks. Method: sample ~12 frames evenly, static
+mark = low temporal variance + sharp edges in the mean frame; connected
+regions filtered by size/aspect → `watermark.json` (normalized boxes +
+confidence). Runs after signals in the pipeline; `GET
+/videos/{id}/watermark` computes-and-caches on demand for existing
+videos; the video page shows an amber warning chip when detected.
+**Accept when:** a synthetic video with a burned-in corner logo detects
+true, a clean video detects false, chip verified in the UI.
+**✅ ACCEPTED 2026-07-10:** synthetic burned-in logo detected (top-right
+box found); REAL-WORLD validation: the HBR interview's actual
+Harvard-Business-Publishing watermark detected at exactly its position
+(x .75, y .80, conf .63) with zero other regions, and real duckling
+footage detects false. Chip frame-verified on the video page.
+Caveat: synthetic test-pattern sources (testsrc2) false-positive
+because their content is inherently static — fine for a warn-only
+feature. Gotcha: cv2 stats leak np.float64 into dicts; cast float()
+before json.dumps.
+
 ## Phase 10 — Effects & audio suite  (design: docs/13)
 
 Music bed + smart ducking, punch-zooms at audio spikes, denoise, animated
