@@ -84,7 +84,8 @@ def _two_person_centers(lib: VideoLibrary, start: float,
 def _layout_graph(layout: str, meta: VideoMeta, lib: VideoLibrary,
                   start: float, end: float, crop_x_offset: int,
                   ass_arg: str,
-                  punch_times: "list[float] | None" = None
+                  punch_times: "list[float] | None" = None,
+                  base_zoom: float = 0.06
                   ) -> tuple[str, str, bool]:
     """(filter string, effective layout, is_complex) per docs/11."""
     w, h = config.RENDER_WIDTH, config.RENDER_HEIGHT
@@ -134,7 +135,7 @@ def _layout_graph(layout: str, meta: VideoMeta, lib: VideoLibrary,
     dur = max(0.1, end - start)
     terms = []
     if config.runtime_settings()["motion_zoom"]:
-        terms.append(f"0.06*min(t/{dur:.2f},1)")
+        terms.append(f"{base_zoom}*min(t/{dur:.2f},1)")
     for pt in (punch_times or [])[:config.PUNCH_MAX]:
         terms.append(
             f"{config.PUNCH_ZOOM}*between(t,{pt:.2f},{pt + config.PUNCH_SEC:.2f})")
@@ -233,7 +234,8 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
                     crop_x_offset: int = 0, layout: str = "crop",
                     caption_style: str = "",
                     effects: "dict | None" = None,
-                    meta: "VideoMeta | None" = None) -> str:
+                    meta: "VideoMeta | None" = None,
+                    template: str = "") -> str:
     """Trim + layout framing (docs/11) + subtitles + loudnorm → one MP4.
     Identical encode settings across segments so concat can stream-copy.
     Returns the layout actually used (stack may fall back to blur)."""
@@ -245,6 +247,9 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
                      or config.runtime_settings()["caption_style_default"])
     if meta is None:
         meta = VideoMeta.model_validate(lib.read_json(lib.meta))
+
+    from .. import templates as tpl_mod
+    look = tpl_mod.resolve(template) if template and template != "custom" else None
 
     punch_times = (punch_times_from_signals(lib, start, end)
                    if effects.get("punch_zoom") else [])
@@ -263,19 +268,24 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
     # fallback may change layout, so build ass AFTER resolving it
     ass_path = out.with_suffix(".ass")
     ass_arg = str(ass_path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    base_zoom = ((look.get("motion") or {}).get("base_zoom", 0.06)
+                 if look else 0.06)
     graph, layout, is_complex = _layout_graph(
         layout, meta, lib, start, end, crop_x_offset, ass_arg,
-        punch_times=punch_times)
+        punch_times=punch_times, base_zoom=base_zoom)
     if config.runtime_settings()["progress_bar"]:
         # animated progress bar along the bottom edge (pro package staple)
-        bar = (f",drawbox=y=ih-10:x=0:h=10:"
-               f"w='iw*t/{duration:.3f}':color=0xFFC800@0.9:t=fill")
+        pb = (look.get("progress") or {}) if look else {}
+        pb_c, pb_h = pb.get("color", "0xFFC800"), pb.get("height", 10)
+        bar = (f",drawbox=y=ih-{pb_h}:x=0:h={pb_h}:"
+               f"w='iw*t/{duration:.3f}':color={pb_c}@0.9:t=fill")
         graph = graph + bar if not is_complex else graph.replace(
             "[v]", bar + "[v]", 1) if graph.endswith("[v]") else graph
     ass_path.write_text(
         subtitles.build_ass(transcript, start, end, hook, layout=layout,
                             caption_style=caption_style,
-                            translations=translations))
+                            translations=translations,
+                            template_captions=(look or {}).get("captions")))
 
     ffmpeg_bin, ffprobe_bin = config.ffmpeg_paths()
     has_audio = _has_audio_stream(ffprobe_bin, str(lib.source))
@@ -330,6 +340,20 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
         )
         graph = prefix + graph.replace("[0:v]", "[vfx]", 1)
 
+    if look:
+        g = look.get("grade") or {}
+        gf = []
+        if any(abs(g.get(k, 1.0) - 1.0) > 0.01
+               for k in ("contrast", "saturation", "gamma")):
+            gf.append(f"eq=contrast={g.get('contrast', 1.0)}"
+                      f":saturation={g.get('saturation', 1.0)}"
+                      f":gamma={g.get('gamma', 1.0)}")
+        w = g.get("warmth", 0)
+        if abs(w) > 0.01:
+            gf.append(f"colorbalance=rs={w * 0.3:.3f}:bs={-w * 0.3:.3f}")
+        if gf:
+            graph = graph.replace("[0:v]", "[0:v]" + ",".join(gf) + ",", 1)
+
     def cmd(encoder: str) -> list[str]:
         video_opts = (["-c:v", encoder, "-b:v", config.RENDER_BITRATE]
                       if encoder == "h264_videotoolbox"
@@ -370,7 +394,8 @@ def render_clip(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
                 verdict: ClipVerdict, start: float, end: float,
                 index: int, crop_x_offset: int = 0,
                 layout: str = "crop", caption_style: str = "",
-                effects: "dict | None" = None) -> str:
+                effects: "dict | None" = None,
+                template: str = "") -> str:
     if meta.rights_status == "analysis_only":
         raise RightsError(
             "video is analysis_only — rendering and export are not permitted")
@@ -381,7 +406,7 @@ def render_clip(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
     layout = _render_segment(lib, transcript, start, end, out, verdict.hook,
                              crop_x_offset, layout=layout,
                              caption_style=caption_style, effects=effects,
-                             meta=meta)
+                             meta=meta, template=template)
 
     sidecar = lib.clips_dir / f"clip_{index:02d}.json"
     sidecar.write_text(json.dumps({

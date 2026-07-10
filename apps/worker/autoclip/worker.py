@@ -317,6 +317,7 @@ def _run_render_job(s, job: db.Job) -> None:
         crop_x_offset=crop_x, layout=clip.layout or "crop",
         caption_style=clip.caption_style or "",
         effects=json.loads(clip.effects or "{}"),
+        template=clip.template or "",
     )
     clip.render_path = path
     clip.status = "exported"

@@ -176,10 +176,47 @@ def _caption_style_line(caption_style: str, align: int, margin: int) -> str:
             f"{align},60,60,{margin},1")
 
 
+def _v2_style_line(cap: dict, align: int, low_margin: int) -> str:
+    """Template-look caption style (docs/14) — fully parameterized."""
+    margin = {"low": low_margin, "mid": 800, "high": 1250}.get(
+        cap.get("position", "low"), low_margin)
+    border = 4 if cap.get("back_box") else 1
+    return (f"Style: Caption,{cap.get('font', 'Arial')},"
+            f"{cap.get('size', 90)},&H00FFFFFF,&H00FFFFFF,&H00000000,"
+            f"&H80000000,-1,0,0,0,100,100,0,0,{border},"
+            f"{cap.get('outline', 5)},{cap.get('shadow', 2)},"
+            f"{align},60,60,{margin},1")
+
+
+def _v2_events(words: list[Word], clip_start: float,
+               cap: dict) -> list[tuple[float, float, str]]:
+    """Template-look caption events: grouping/uppercase/colour rotation/
+    pop animation from the look's captions dict."""
+    colours = cap.get("keyword_colors") or ["&H0000E5FF&"]
+    pop = ("{\\fscx70\\fscy70\\t(0,60,\\fscx100\\fscy100)}"
+           if cap.get("animation") == "pop" else "")
+    events = []
+    for gi, group in enumerate(_groups(words, int(cap.get("grouping", 3)))):
+        ki = _keyword_index(group)
+        colour = colours[gi % len(colours)]
+        parts = []
+        for i, w in enumerate(group):
+            token = _escape(w.word.upper() if cap.get("uppercase")
+                            else w.word)
+            if i == ki:
+                parts.append(f"{{\\c{colour}}}{token}{{\\c&H00FFFFFF&}}")
+            else:
+                parts.append(token)
+        events.append((group[0].start - clip_start,
+                       group[-1].end - clip_start, pop + " ".join(parts)))
+    return events
+
+
 def build_ass(transcript: Transcript, clip_start: float, clip_end: float,
               hook: str, layout: str = "crop",
               caption_style: str = "hormozi",
-              translations: "list[str] | None" = None) -> str:
+              translations: "list[str] | None" = None,
+              template_captions: "dict | None" = None) -> str:
     """ASS content for one clip; timestamps relative to the trimmed clip."""
     pos = LAYOUT_POS.get(layout, LAYOUT_POS["crop"])
     events: list[str] = []
@@ -204,12 +241,21 @@ def build_ass(transcript: Transcript, clip_start: float, clip_end: float,
             w for seg in transcript.segments for w in seg.words
             if w.start >= clip_start - 0.2 and w.end <= clip_end + 0.2
         ]
-        cap_events = _caption_events(clip_words, clip_start, caption_style)
+        if template_captions:
+            cap_events = _v2_events(clip_words, clip_start,
+                                    template_captions)
+        else:
+            cap_events = _caption_events(clip_words, clip_start,
+                                         caption_style)
     for start, end, text in cap_events:
         events.append(
             f"Dialogue: 0,{_ts(start)},{_ts(end)},Caption,,0,0,0,,{text}")
 
-    style_line = _caption_style_line(
-        caption_style, pos["cap_align"], pos["cap_margin"])
+    if template_captions:
+        style_line = _v2_style_line(
+            template_captions, pos["cap_align"], pos["cap_margin"])
+    else:
+        style_line = _caption_style_line(
+            caption_style, pos["cap_align"], pos["cap_margin"])
     return (HEADER_TOP + style_line + "\n" + pos["hook"]
             + EVENTS_HEADER + "\n".join(events) + "\n")
