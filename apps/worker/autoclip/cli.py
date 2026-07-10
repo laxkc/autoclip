@@ -65,7 +65,7 @@ def process(
         raise typer.Exit(1)
 
     by_id = {c.id: c for c in result.candidates.candidates}
-    ranked = select_clips(result.verdicts, preset)
+    ranked = select_clips(result.verdicts, preset, profile=result.profile)
     if top:
         ranked = ranked[:top]
 

@@ -50,9 +50,10 @@ EXCERPT_CONTEXT_SEC = 10.0
 # --- Claude reasoning (docs/04) ---
 CLAUDE_BINARY = os.environ.get("AUTOCLIP_CLAUDE_BINARY", "claude")
 CLAUDE_MODEL = os.environ.get("AUTOCLIP_CLAUDE_MODEL", "sonnet")
-CLAUDE_TIMEOUT_SEC = 180
+CLAUDE_TIMEOUT_SEC = 300
 CLAUDE_MAX_RETRIES = 2
 CLAUDE_RETRY_BACKOFF_SEC = 15  # transient failures (rate pressure) need air
+SCORING_BATCH_SIZE = 14  # verdicts per call — 40 in one call exceeds timeouts
 
 # --- render (docs/03 stage 8) ---
 RENDER_WIDTH = 1080
@@ -98,6 +99,12 @@ CATEGORIES = ["funny_animal_reaction", "emotional_rescue", "educational_fact",
               "viral_moment", "action", "cute", "before_after"]
 AUTO_TOP_PER_CATEGORY = 3
 AUTO_MIN_SCORE = 5.0
+
+# --- content lines / yield planning (docs/09, Phase 7a) ---
+YIELD_SEC_PER_CLIP = 150     # ~2 clips per 5 min (Riverside benchmark)
+YIELD_MIN_TOTAL = 6
+YIELD_MAX_TOTAL = 30
+LINE_MIN_CLIPS = 3           # a line worth keeping must fill at least this
 
 PRESETS: dict[str, Preset] = {
     # default: balanced signal weights, big pool; Claude assigns each

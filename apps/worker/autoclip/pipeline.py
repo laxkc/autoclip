@@ -38,6 +38,35 @@ class AnalysisResult:
     profile: "VideoProfile | None" = None
 
 
+def _assign_quotas(profile: VideoProfile, duration: float) -> None:
+    """Yield planning (docs/09): ~2 clips per 5 min, split across lines,
+    min LINE_MIN_CLIPS each. Deterministic code, not an LLM guess."""
+    if not profile.categories:
+        return
+    total = int(round(duration / config.YIELD_SEC_PER_CLIP))
+    total = max(config.YIELD_MIN_TOTAL, min(config.YIELD_MAX_TOTAL, total))
+    per = max(config.LINE_MIN_CLIPS,
+              int(round(total / len(profile.categories))))
+    for c in profile.categories:
+        c.quota = per
+
+
+def _full_transcript_text(transcript: Transcript, max_chars: int = 30000) -> str:
+    """Whole timestamped transcript for mining (docs/09); if it exceeds the
+    cap, thin evenly rather than truncating the tail."""
+    segs = transcript.segments
+    if not segs:
+        return ""
+    lines = [f"[{int(s.start) // 60}:{int(s.start) % 60:02d}] {s.text}"
+             for s in segs]
+    text = "\n".join(lines)
+    step = 1
+    while len(text) > max_chars and step < 8:
+        step += 1
+        text = "\n".join(lines[::step])
+    return text
+
+
 def _transcript_sample(transcript: Transcript, max_chars: int = 3000) -> str:
     """Evenly spaced excerpts across the whole video, timestamped."""
     segs = transcript.segments
@@ -91,20 +120,24 @@ def _profile_preset(profile: "VideoProfile") -> config.Preset:
                          top_n=config.PRESETS["auto"].top_n)
 
 
-def select_clips(verdicts: list[ClipVerdict], preset_name: str) -> list[ClipVerdict]:
-    """Which verdicts become clips. Presets: plain top-N. Auto mode: top N
-    per category so every content line gets its own set (docs/06)."""
+def select_clips(verdicts: list[ClipVerdict], preset_name: str,
+                 profile: "VideoProfile | None" = None) -> list[ClipVerdict]:
+    """Which verdicts become clips. Presets: plain top-N. Auto mode: fill
+    each content line up to its quota (docs/09)."""
     preset = config.PRESETS[preset_name]
     ranked = sorted(verdicts, key=lambda v: -v.score)
     if preset_name != "auto":
         return ranked[:preset.top_n]
+    quotas = ({c.slug: (c.quota or config.AUTO_TOP_PER_CATEGORY)
+               for c in profile.categories} if profile else {})
     per_category: dict[str, int] = {}
     picked = []
     for v in ranked:
         if v.score < config.AUTO_MIN_SCORE:
             continue
+        cap = quotas.get(v.clip_type, config.AUTO_TOP_PER_CATEGORY)
         n = per_category.get(v.clip_type, 0)
-        if n >= config.AUTO_TOP_PER_CATEGORY:
+        if n >= cap:
             continue
         per_category[v.clip_type] = n + 1
         picked.append(v)
@@ -157,17 +190,29 @@ def run_analysis(source: Path, preset_name: str, rights: str,
 
     # pass 1 (docs/08): understand the video, invent its categories
     profile = None
+    nominations = None
+    pool_override = 0
     if preset_name == "auto" and not no_llm:
         report("profile", STAGE_PCT["signals"])
         profile = adapter.profile_video(
             lib, meta, _transcript_sample(transcript),
             _signal_stats(sig, len(scene_list.scenes)),
             focus_hint=focus_hint, force=force)
+        _assign_quotas(profile, meta.duration)
+        lib.write_model(lib.video_profile, profile)
         preset = _profile_preset(profile)
+
+        # per-line semantic mining (docs/09): coverage, not just peaks
+        nominations = adapter.mine_moments(
+            lib, meta, _full_transcript_text(transcript), profile,
+            force=force)
+        pool_override = 2 * sum(c.quota for c in profile.categories)
 
     report("candidates", STAGE_PCT["profile"])
     cand_list = candidates.run(lib, sig, scene_list, transcript,
-                               preset, meta.duration, force=force)
+                               preset, meta.duration,
+                               nominations=nominations,
+                               pool_override=pool_override, force=force)
 
     report("scoring", STAGE_PCT["candidates"])
     fallback = False

@@ -12,8 +12,8 @@ import numpy as np
 from .. import config
 from ..config import Preset
 from ..library import VideoLibrary
-from ..schemas import (Candidate, CandidateList, SceneList, Signals,
-                       Transcript)
+from ..schemas import (Candidate, CandidateList, MinedMoment, SceneList,
+                       Signals, Transcript)
 
 
 def _fmt(sec: float) -> str:
@@ -126,12 +126,28 @@ def _signal_summary(signals: Signals, start: float, end: float) -> str:
     return ", ".join(events)
 
 
+def _clamp_window(start: float, end: float, duration: float) -> tuple[float, float]:
+    start = max(0.0, start)
+    end = min(duration, end)
+    if end - start < config.MIN_CLIP_SEC:
+        pad = (config.MIN_CLIP_SEC - (end - start)) / 2
+        start = max(0.0, start - pad)
+        end = min(duration, start + config.MIN_CLIP_SEC)
+    if end - start > config.MAX_CLIP_SEC:
+        end = start + config.MAX_CLIP_SEC
+    return start, end
+
+
 def run(lib: VideoLibrary, signals: Signals, scenes: SceneList,
         transcript: Transcript, preset: Preset, duration: float,
+        nominations: "list[MinedMoment] | None" = None,
+        pool_override: int = 0,
         force: bool = False) -> CandidateList:
     if lib.candidates.exists() and not force:
         cached = CandidateList.model_validate(lib.read_json(lib.candidates))
-        if cached.preset == preset.name:
+        has_tags = any(c.suggested_category for c in cached.candidates)
+        # a pre-mining artifact is stale once nominations exist (docs/09)
+        if cached.preset == preset.name and (has_tags or not nominations):
             return cached
 
     curve = _interest_curve(signals, preset)
@@ -157,9 +173,33 @@ def run(lib: VideoLibrary, signals: Signals, scenes: SceneList,
                         & (motion[lo:hi] < config.BORING_MOTION_MAX)).mean())
         if boring > config.MAX_BORING_RATIO:
             continue
-        scored.append((float(curve[lo:hi].mean()), start, end, aligned))
+        scored.append((float(curve[lo:hi].mean()), start, end, aligned, ""))
 
-    scored.sort(reverse=True)
+    # merge semantic nominations (docs/09): content-driven windows are never
+    # boring-filtered; an overlapping signal window inherits the line tag
+    for m in nominations or []:
+        n_start, n_end = _clamp_window(m.start, m.end, duration)
+        merged = False
+        for i, (interest, s, e, aligned, tag) in enumerate(scored):
+            overlap = min(e, n_end) - max(s, n_start)
+            if overlap > 0.5 * min(e - s, n_end - n_start):
+                if not tag:
+                    scored[i] = (interest, s, e, aligned, m.category)
+                merged = True
+                break
+        if not merged:
+            lo = int(n_start)
+            hi = min(int(np.ceil(n_end)), signals.seconds)
+            interest = float(curve[lo:hi].mean()) if hi > lo else 0.0
+            scored.append((interest, n_start, n_end, False, m.category))
+
+    scored.sort(key=lambda t: -t[0])
+    pool = max(preset.pool, pool_override)
+    # tagged (line-nominated) windows always survive the pool cut
+    tagged = [t for t in scored if t[4]]
+    untagged = [t for t in scored if not t[4]]
+    kept = (tagged + untagged)[:max(pool, len(tagged))]
+
     result = CandidateList(preset=preset.name, candidates=[
         Candidate(
             id=i + 1, start=round(start, 2), end=round(end, 2),
@@ -170,8 +210,9 @@ def run(lib: VideoLibrary, signals: Signals, scenes: SceneList,
                 + f", loop potential {_loop_score(lib, start, end):.2f}"
             ),
             scene_aligned=aligned,
+            suggested_category=tag,
         )
-        for i, (interest, start, end, aligned) in enumerate(scored[:preset.pool])
+        for i, (interest, start, end, aligned, tag) in enumerate(kept)
     ])
     lib.write_model(lib.candidates, result)
     return result

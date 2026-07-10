@@ -91,6 +91,50 @@ def profile_video(lib: VideoLibrary, meta: VideoMeta, transcript_sample: str,
     return GENERIC_PROFILE
 
 
+def mine_moments(lib: VideoLibrary, meta: VideoMeta, transcript_text: str,
+                 profile: VideoProfile, force: bool = False) -> list["MinedMoment"]:
+    """Phase 7a semantic mining (docs/09): one batched call nominating
+    windows for every content line. Empty list on failure or no speech —
+    signal mining still provides candidates."""
+    from ..schemas import MinedMoment
+    from .prompts import build_mining_prompt
+
+    if lib.mined_moments.exists() and not force:
+        raw = lib.read_json(lib.mined_moments)
+        return [MinedMoment.model_validate(m) for m in raw.get("moments", [])]
+
+    if not transcript_text.strip():
+        return []
+
+    slugs = {c.slug for c in profile.categories}
+    moments: list[MinedMoment] = []
+    for attempt in range(config.CLAUDE_MAX_RETRIES + 1):
+        try:
+            reply = claude_code.ask(
+                build_mining_prompt(meta, transcript_text, profile))
+            raw = claude_code.extract_json_array(reply)
+            for item in raw:
+                try:
+                    m = MinedMoment.model_validate(item)
+                except ValidationError:
+                    continue
+                if (m.category in slugs and 0 <= m.start < m.end
+                        and m.end <= meta.duration + 5):
+                    moments.append(m)
+            if moments:
+                break
+        except claude_code.ClaudeCodeError as e:
+            log.warning("mining attempt %d failed: %s", attempt + 1, e)
+            if attempt < config.CLAUDE_MAX_RETRIES:
+                import time
+                time.sleep(config.CLAUDE_RETRY_BACKOFF_SEC)
+
+    import json
+    lib.mined_moments.write_text(json.dumps(
+        {"moments": [m.model_dump() for m in moments]}, indent=2))
+    return moments
+
+
 def _signal_only_fallback(candidates: list[Candidate]) -> list[ClipVerdict]:
     # capped at 6.9 so hook-less fallback entries never outrank
     # Claude-scored clips in a mixed list
@@ -146,6 +190,30 @@ Reply with ONLY the hook text — no quotes, no explanation."""
     return hook
 
 
+def _score_chunk(meta: VideoMeta, chunk: list[Candidate], preset: str,
+                 profile: "VideoProfile | None") -> list[ClipVerdict]:
+    """One scoring call over a bounded batch, with validation + retries."""
+    prompt = build_scoring_prompt(meta, chunk, preset, profile)
+    verdicts: list[ClipVerdict] = []
+    for attempt in range(config.CLAUDE_MAX_RETRIES + 1):
+        try:
+            reply = claude_code.ask(prompt)
+            raw = claude_code.extract_json_array(reply)
+            verdicts, errors = _validate(raw, chunk)
+            if not errors:
+                break
+            log.warning("scoring attempt %d had issues: %s", attempt + 1, errors)
+            prompt = (build_scoring_prompt(meta, chunk, preset, profile)
+                      + "\n\nYour previous reply had these problems, fix them:\n"
+                      + "\n".join(errors))
+        except claude_code.ClaudeCodeError as e:
+            log.warning("scoring attempt %d failed: %s", attempt + 1, e)
+            if attempt < config.CLAUDE_MAX_RETRIES:
+                import time
+                time.sleep(config.CLAUDE_RETRY_BACKOFF_SEC)
+    return verdicts
+
+
 def score_candidates(lib: VideoLibrary, meta: VideoMeta,
                      candidates: list[Candidate], preset: str,
                      profile: "VideoProfile | None" = None,
@@ -158,29 +226,16 @@ def score_candidates(lib: VideoLibrary, meta: VideoMeta,
     if not candidates:
         return LLMScores(preset=preset, verdicts=[])
 
-    prompt = build_scoring_prompt(meta, candidates, preset, profile)
+    # chunked scoring (docs/09): 40 verdicts in one call exceeds timeouts;
+    # a failed chunk costs only that chunk, not the whole video
     verdicts: list[ClipVerdict] = []
-    fallback = False
-
-    for attempt in range(config.CLAUDE_MAX_RETRIES + 1):
-        try:
-            reply = claude_code.ask(prompt)
-            raw = claude_code.extract_json_array(reply)
-            verdicts, errors = _validate(raw, candidates)
-            if not errors:
-                break
-            log.warning("scoring attempt %d had issues: %s", attempt + 1, errors)
-            prompt = (build_scoring_prompt(meta, candidates, preset, profile)
-                      + "\n\nYour previous reply had these problems, fix them:\n"
-                      + "\n".join(errors))
-        except claude_code.ClaudeCodeError as e:
-            log.warning("scoring attempt %d failed: %s", attempt + 1, e)
-            if attempt < config.CLAUDE_MAX_RETRIES:
-                import time
-                time.sleep(config.CLAUDE_RETRY_BACKOFF_SEC)
+    size = config.SCORING_BATCH_SIZE
+    for i in range(0, len(candidates), size):
+        verdicts += _score_chunk(meta, candidates[i:i + size], preset, profile)
 
     scored_ids = {v.id for v in verdicts}
     unscored = [c for c in candidates if c.id not in scored_ids]
+    fallback = False
     if unscored:
         fallback = not verdicts  # full fallback only if nothing came back
         verdicts += _signal_only_fallback(unscored)

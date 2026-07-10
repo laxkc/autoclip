@@ -140,6 +140,42 @@ def _fmt(sec: float) -> str:
     return f"{int(sec) // 60:02d}:{int(sec) % 60:02d}"
 
 
+MINING_EXAMPLE = [
+    {"start": 331.0, "end": 358.5, "category": "hot-takes",
+     "note": "host claims AI interviews are useless, cites own failed hire"},
+]
+
+
+def build_mining_prompt(meta: VideoMeta, transcript_text: str,
+                        profile: VideoProfile) -> str:
+    """Per-line semantic mining (docs/09): nominate windows for EVERY
+    content line across the WHOLE transcript — depth over highlights."""
+    lines = []
+    for c in profile.categories:
+        lines.append(f"- {c.slug} (target {c.quota or 3} clips): "
+                     f"{c.description}")
+    return f"""You are a clip miner for a short-form content team. Your job is COVERAGE, not highlights: find EVERY moment in this video that could feed each content line below. Later stages will score and prune — nominate generously (up to ~2x each target).
+
+VIDEO: {meta.title} ({meta.duration:.0f}s, {profile.video_kind})
+
+CONTENT LINES
+{chr(10).join(lines)}
+
+FULL TRANSCRIPT (timestamped [m:ss])
+{transcript_text}
+
+RULES
+- Windows must be 15-60 seconds, self-contained (a viewer needs no prior
+  context), and anchored to what is actually said/happening at those times.
+- Spread across the whole video — do not cluster on one section.
+- Each nomination belongs to exactly one line; use the slugs above.
+- note = one short phrase saying what happens (used by the scorer).
+
+OUTPUT
+Respond with ONLY a JSON array (no prose, no markdown fence), each element:
+{json.dumps(MINING_EXAMPLE[0], indent=2)}"""
+
+
 def _rubric_block(preset: str, profile: Optional[VideoProfile]) -> tuple[str, str]:
     """(rubric text, allowed clip_type instruction) — dynamic when a profile
     exists (docs/08), legacy preset rubric otherwise (docs/06)."""
@@ -170,12 +206,14 @@ def build_scoring_prompt(meta: VideoMeta, candidates: list[Candidate],
     blocks = []
     for c in candidates:
         excerpt = c.transcript_excerpt or "(no speech in this window)"
+        hint = (f"\nsuggested line: {c.suggested_category}"
+                if c.suggested_category else "")
         blocks.append(
             f"[id {c.id}] {_fmt(c.start)}-{_fmt(c.end)} "
             f"({c.end - c.start:.0f}s)\n"
             f"transcript: \"{excerpt}\"\n"
             f"signals: {c.signal_summary}\n"
-            f"scene-aligned: {'yes' if c.scene_aligned else 'no'}"
+            f"scene-aligned: {'yes' if c.scene_aligned else 'no'}{hint}"
         )
     candidate_text = "\n\n".join(blocks)
     rubric, type_instruction = _rubric_block(preset, profile)

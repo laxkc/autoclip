@@ -90,7 +90,8 @@ def _run_process_job(s, job: db.Job) -> None:
         return any(start < k.end_time and end > k.start_time for k in kept)
 
     by_id = {c.id: c for c in result.candidates.candidates}
-    ranked = select_clips(result.verdicts, p.get("preset", "auto"))
+    ranked = select_clips(result.verdicts, p.get("preset", "auto"),
+                          profile=result.profile)
     for v in ranked:
         c = by_id[v.id]
         start, end = apply_trim(c, v, meta.duration)

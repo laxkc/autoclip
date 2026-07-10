@@ -67,6 +67,7 @@ class Candidate(BaseModel):
     transcript_excerpt: str = ""
     signal_summary: str = ""
     scene_aligned: bool = True
+    suggested_category: str = ""  # which content line nominated it (docs/09)
 
 
 class CandidateList(BaseModel):
@@ -75,12 +76,14 @@ class CandidateList(BaseModel):
 
 
 class ClipCategory(BaseModel):
-    """A content line invented by the profiling pass for THIS video (docs/08)."""
+    """A content line invented by the profiling pass for THIS video
+    (docs/08); quota = how many clips this line should hold (docs/09)."""
 
     slug: str
     label: str
     description: str = ""
     engagement: str = ""
+    quota: int = 0
 
     @field_validator("slug", mode="before")
     @classmethod
@@ -96,6 +99,15 @@ class VideoProfile(BaseModel):
     summary: str = ""
     categories: list[ClipCategory] = []
     signal_emphasis: dict[str, float] = {}
+
+
+class MinedMoment(BaseModel):
+    """Semantic-mining nomination: a window the LLM found for one line."""
+
+    start: float
+    end: float
+    category: str = ""
+    note: str = ""
 
 
 class TrimSuggestion(BaseModel):

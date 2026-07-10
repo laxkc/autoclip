@@ -93,8 +93,13 @@ User-driven revision, all verified by 15/15 Playwright E2E checks:
 Categories become content lines with yield quotas (2 clips/5min benchmark,
 min 3/line); per-category semantic mining guarantees line depth; then
 compilation/series builder, production board UI, posting plan export.
-**7a accept when:** every content line on the documentary holds ≥3 clips up
-to quota (~20 total), no-speech videos unaffected, E2E green.
+
+**7a ✅ ACCEPTED 2026-07-10:** documentary yields 20 clips, all 5 lines
+filled exactly to quota (4 each), 35 semantic nominations spread across the
+whole video, zero fallback. Fix along the way: scoring is now CHUNKED
+(SCORING_BATCH_SIZE=14 per call) — 40 verdicts in one call exceeded the
+timeout; a failed chunk now costs only that chunk. Remaining: 7b
+compilation builder, 7c production board, 7d posting plan.
 
 ## Phase 6 — Dynamic categories  ✅ DONE 2026-07-09 (design: docs/08)
 
