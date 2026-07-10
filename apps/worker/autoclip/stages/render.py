@@ -47,9 +47,11 @@ def _run_ffmpeg(args: list[str]) -> None:
         raise RuntimeError(f"ffmpeg failed: {proc.stderr[-800:]}")
 
 
-def _two_person_centers(lib: VideoLibrary, t: float) -> "list[float] | None":
-    """Two largest person boxes at time t (YOLO one-shot) → sorted
-    normalized cx pair, or None — the stack layout's speaker regions."""
+def _two_person_centers(lib: VideoLibrary, start: float,
+                        end: float) -> "list[float] | None":
+    """Two largest person boxes → sorted normalized cx pair (the stack
+    layout's speaker regions). Samples SEVERAL frames across the window —
+    any single frame can be a wipe/crowd shot with no usable people."""
     try:
         import cv2
         from ultralytics import YOLO
@@ -59,18 +61,24 @@ def _two_person_centers(lib: VideoLibrary, t: float) -> "list[float] | None":
     local = models_dir / config.YOLO_MODEL
     model = YOLO(str(local) if local.exists() else config.YOLO_MODEL)
     cap = cv2.VideoCapture(str(lib.source))
-    cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
-    ok, frame = cap.read()
-    cap.release()
-    if not ok:
-        return None
-    res = model.predict(frame, classes=[0], conf=0.35, verbose=False)[0]
-    if len(res.boxes) < 2:
-        return None
-    fw = frame.shape[1]
-    boxes = sorted(res.boxes.xyxy.tolist(),
-                   key=lambda b: -(b[2] - b[0]) * (b[3] - b[1]))[:2]
-    return sorted((b[0] + b[2]) / 2 / fw for b in boxes)
+    try:
+        span = end - start
+        for frac in (0.5, 0.35, 0.65, 0.2, 0.8):
+            cap.set(cv2.CAP_PROP_POS_MSEC, (start + frac * span) * 1000)
+            ok, frame = cap.read()
+            if not ok:
+                continue
+            res = model.predict(frame, classes=[0], conf=0.35,
+                                verbose=False)[0]
+            if len(res.boxes) < 2:
+                continue
+            fw = frame.shape[1]
+            boxes = sorted(res.boxes.xyxy.tolist(),
+                           key=lambda b: -(b[2] - b[0]) * (b[3] - b[1]))[:2]
+            return sorted((b[0] + b[2]) / 2 / fw for b in boxes)
+    finally:
+        cap.release()
+    return None
 
 
 def _layout_graph(layout: str, meta: VideoMeta, lib: VideoLibrary,
@@ -80,7 +88,7 @@ def _layout_graph(layout: str, meta: VideoMeta, lib: VideoLibrary,
     w, h = config.RENDER_WIDTH, config.RENDER_HEIGHT
 
     if layout == "stack":
-        centers = _two_person_centers(lib, (start + end) / 2)
+        centers = _two_person_centers(lib, start, end)
         if not centers:
             layout = "blur"  # graceful: never fail a render on layout
         else:

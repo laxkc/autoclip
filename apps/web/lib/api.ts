@@ -51,6 +51,7 @@ export type Clip = {
   reason: string;
   status: "candidate" | "approved" | "rejected" | "exported";
   render_path: string | null;
+  render_settings?: { crop_x_offset?: number; layout_rendered?: string };
 };
 
 export type Signals = {

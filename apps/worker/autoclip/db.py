@@ -175,4 +175,5 @@ def clip_to_dict(c: Clip) -> dict:
         "hook": c.hook, "caption": c.caption,
         "title_suggestion": c.title_suggestion, "reason": c.reason,
         "status": c.status, "render_path": c.render_path,
+        "render_settings": json.loads(c.render_settings or "{}"),
     }

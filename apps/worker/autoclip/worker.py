@@ -293,7 +293,15 @@ def _run_render_job(s, job: db.Job) -> None:
     )
     clip.render_path = path
     clip.status = "exported"
-    clip.render_settings = json.dumps({"crop_x_offset": crop_x})
+    # the sidecar records the layout ACTUALLY used (stack can fall back
+    # to blur) — surface it so the UI can tell the user
+    rendered_layout = clip.layout or "crop"
+    sidecar = Path(path).parent / f"clip_{clip.id:02d}.json"
+    if sidecar.exists():
+        rendered_layout = json.loads(sidecar.read_text()).get(
+            "layout", rendered_layout)
+    clip.render_settings = json.dumps(
+        {"crop_x_offset": crop_x, "layout_rendered": rendered_layout})
     s.commit()
 
 

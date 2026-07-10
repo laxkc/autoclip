@@ -306,6 +306,15 @@ export default function ClipDetail({
         </span>
       </div>
 
+      {clip.render_path &&
+        clip.render_settings?.layout_rendered &&
+        clip.render_settings.layout_rendered !== clip.layout && (
+          <p className="mx-auto w-full max-w-[260px] rounded-md border border-amber-800/60 bg-amber-950/40 px-2.5 py-1.5 text-xs text-amber-300">
+            Rendered as <b>{clip.render_settings.layout_rendered}</b> —
+            couldn&apos;t find two people for the stack layout. Re-render to
+            try again.
+          </p>
+        )}
       <div className="mx-auto flex w-full max-w-[260px] gap-1">
         {(["crop", "blur", "headline", "stack"] as const).map((l) => (
           <button
