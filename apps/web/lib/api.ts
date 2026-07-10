@@ -124,8 +124,27 @@ const DIRECT_API =
 export type Template = {
   label: string;
   layout: Clip["layout"];
-  caption_style: Clip["caption_style"];
+  captions?: {
+    font?: string;
+    uppercase?: boolean;
+    keyword_colors?: string[];
+    back_box?: boolean;
+  };
+  grade?: {
+    contrast?: number;
+    saturation?: number;
+    gamma?: number;
+    warmth?: number;
+  };
+  motion?: { punch_zoom?: boolean };
+  music?: string | null;
   effects: Clip["effects"];
+};
+
+// ASS &HBBGGRR& -> #rrggbb for template previews
+export const assColor = (c?: string) => {
+  const m = c?.match(/&H..(..)(..)(..)&?/);
+  return m ? `#${m[3]}${m[2]}${m[1]}` : "#facc15";
 };
 
 export const api = {

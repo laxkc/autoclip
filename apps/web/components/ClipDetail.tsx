@@ -17,7 +17,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { api, Clip, fmtTime, Template, Transcript } from "@/lib/api";
+import { api, assColor, Clip, fmtTime, Template, Transcript } from "@/lib/api";
 import { cat } from "@/lib/categories";
 import ScoreRing from "@/components/ScoreRing";
 import { useToast } from "@/components/Toast";
@@ -139,8 +139,11 @@ export default function ClipDetail({
     if (!t) return;
     setTplActive(name);
     setLayout(t.layout);
-    setCapStyle(t.caption_style);
-    setEffects(t.effects || {});
+    setEffects({
+      ...(t.effects || {}),
+      ...(t.music ? { music: t.music } : {}),
+      ...(t.motion?.punch_zoom ? { punch_zoom: true } : {}),
+    });
     try {
       await api.feedback(clip.id, "edited", { template: name });
       onChanged();
@@ -736,19 +739,26 @@ export default function ClipDetail({
                     alt=""
                     className={`absolute inset-0 h-full w-full object-cover ${
                       t.layout === "blur" ? "blur-[2px]" : ""
-                    } ${t.effects?.spotlight ? "brightness-50" : "brightness-75"}`}
+                    }`}
+                    style={{
+                      filter: `contrast(${t.grade?.contrast ?? 1}) saturate(${
+                        t.grade?.saturation ?? 1
+                      }) brightness(${
+                        (t.grade?.gamma ?? 1) *
+                        (t.effects?.spotlight ? 0.55 : 0.8)
+                      }) sepia(${Math.max(0, t.grade?.warmth ?? 0)})`,
+                    }}
                   />
                   <span
-                    className={`absolute left-1.5 top-1.5 text-[9px] leading-none text-white ${
-                      t.caption_style === "hormozi"
-                        ? "font-black uppercase"
-                        : t.caption_style === "karaoke"
-                          ? "font-bold text-amber-300"
-                          : "font-medium"
-                    }`}
-                    style={{ textShadow: "0 1px 3px #000" }}
+                    className={`absolute left-1.5 top-1.5 text-[9px] leading-none ${
+                      t.captions?.uppercase ? "font-black" : "font-medium"
+                    } ${t.captions?.back_box ? "bg-black/80 px-1" : ""}`}
+                    style={{
+                      color: assColor(t.captions?.keyword_colors?.[0]),
+                      textShadow: "0 1px 3px #000",
+                    }}
                   >
-                    {t.caption_style === "hormozi" ? "BIG BOLD" : "Caption"}
+                    {t.captions?.uppercase ? "BIG BOLD" : "Caption"}
                   </span>
                   <span className="absolute bottom-1 left-1.5 right-1.5 truncate text-[10px] font-medium text-white" style={{ textShadow: "0 1px 3px #000" }}>
                     {t.label}
