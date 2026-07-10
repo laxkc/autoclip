@@ -1,6 +1,13 @@
 "use client";
 
-import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   api,
   Clip,
@@ -12,15 +19,21 @@ import {
   VideoProfile,
 } from "@/lib/api";
 import { cat } from "@/lib/categories";
-import ClipCard from "@/components/ClipCard";
-import PlanCard from "@/components/PlanCard";
+import ClipDetail from "@/components/ClipDetail";
+import ClipRow from "@/components/ClipRow";
 import Heatmap from "@/components/Heatmap";
+import PlanCard from "@/components/PlanCard";
 import RightsBadge from "@/components/RightsBadge";
+import { useToast } from "@/components/Toast";
 
-// categories ordered by their best clip's score, clips sorted inside each
+// categories ordered by their best clip's score; undecided clips first
+// inside each line, rejected sink to the bottom
 function groupByCategory(clips: Clip[]): [string, Clip[]][] {
+  const rank = (c: Clip) => (c.status === "rejected" ? 1 : 0);
   const groups = new Map<string, Clip[]>();
-  for (const c of [...clips].sort((a, b) => b.score - a.score)) {
+  for (const c of [...clips].sort(
+    (a, b) => rank(a) - rank(b) || b.score - a.score,
+  )) {
     const g = groups.get(c.clip_type) ?? [];
     g.push(c);
     groups.set(c.clip_type, g);
@@ -30,33 +43,35 @@ function groupByCategory(clips: Clip[]): [string, Clip[]][] {
 
 function ProfilePanel({ profile }: { profile: VideoProfile }) {
   return (
-    <details className="mb-8 rounded-xl border border-neutral-800 bg-neutral-900/40">
-      <summary className="cursor-pointer px-5 py-3.5 text-sm">
+    <details className="mb-4 rounded-xl border border-neutral-800 bg-neutral-900/40">
+      <summary className="cursor-pointer px-4 py-2.5 text-sm">
         <span className="font-medium text-neutral-200">
           What the AI understood
         </span>
         <span className="ml-2 text-neutral-500">
-          {profile.video_kind} · {profile.categories.length} categories invented
+          {profile.video_kind} · {profile.categories.length} categories
         </span>
       </summary>
-      <div className="border-t border-neutral-800 px-5 py-4 text-sm">
+      <div className="border-t border-neutral-800 px-4 py-3 text-sm">
         <p className="mb-1 text-neutral-300">{profile.summary}</p>
-        <p className="mb-4 text-xs text-neutral-500">
+        <p className="mb-3 text-xs text-neutral-500">
           Audience: {profile.audience}
           {profile.tone ? ` · Tone: ${profile.tone}` : ""}
         </p>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-2 sm:grid-cols-2">
           {profile.categories.map((pc) => (
             <div
               key={pc.slug}
-              className="rounded-lg border border-neutral-800 p-3"
+              className="rounded-lg border border-neutral-800 p-2.5"
             >
               <span
                 className={`rounded-full border px-2 py-0.5 text-xs font-medium ${cat(pc.slug, pc.label).chip}`}
               >
                 {pc.label}
               </span>
-              <p className="mt-2 text-xs text-neutral-400">{pc.description}</p>
+              <p className="mt-1.5 text-xs text-neutral-400">
+                {pc.description}
+              </p>
               <p className="mt-1 text-xs text-neutral-500">
                 Why it engages: {pc.engagement}
               </p>
@@ -78,10 +93,9 @@ function MineButton({
   onDone: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState("");
+  const toast = useToast();
   const mine = async () => {
     setBusy(true);
-    setNote("");
     try {
       const { job_id } = await api.mineLine(videoId, slug);
       for (;;) {
@@ -90,25 +104,23 @@ function MineButton({
         if (job.status === "failed") throw new Error(job.error);
         await new Promise((r) => setTimeout(r, 2500));
       }
+      toast("New clips mined");
       onDone();
     } catch (e) {
-      setNote(String(e).slice(0, 120));
+      toast(String(e).slice(0, 140), "err");
     } finally {
       setBusy(false);
     }
   };
   return (
-    <span className="flex items-center gap-2">
-      <button
-        onClick={mine}
-        disabled={busy}
-        title="Ask the AI to dig deeper into this line"
-        className="rounded-md border border-neutral-700 px-2.5 py-0.5 text-xs text-neutral-300 transition-colors hover:border-amber-500 hover:text-amber-300 disabled:opacity-50"
-      >
-        {busy ? "mining…" : "⛏ mine more"}
-      </button>
-      {note && <span className="text-xs text-red-400">{note}</span>}
-    </span>
+    <button
+      onClick={mine}
+      disabled={busy}
+      title="Ask the AI to dig deeper into this line"
+      className="rounded-md border border-neutral-700 px-2.5 py-0.5 text-xs text-neutral-300 transition-colors hover:border-amber-500 hover:text-amber-300 disabled:opacity-50"
+    >
+      {busy ? "mining…" : "⛏ mine more"}
+    </button>
   );
 }
 
@@ -137,8 +149,11 @@ export default function VideoPage({
   const [transcript, setTranscript] = useState<Transcript | null>(null);
   const [profile, setProfile] = useState<VideoProfile | null>(null);
   const [plans, setPlans] = useState<ContentPlan[]>([]);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const extrasLoaded = useRef(false);
+  const toast = useToast();
 
   const wordTimes = useMemo(() => {
     if (!transcript) return [];
@@ -156,25 +171,12 @@ export default function VideoPage({
       setProcessJob(proc);
       if (proc?.status === "done") {
         setClips(await api.clips(id));
-        api
-          .signals(id)
-          .then(setSignals)
-          .catch(() => {});
-        api
-          .transcript(id)
-          .then(setTranscript)
-          .catch(() => {});
-        api
-          .profile(id)
-          .then(setProfile)
-          .catch(() => {});
-        api
-          .plans(id)
-          .then(setPlans)
-          .catch(() => {});
-        if (timer.current) {
-          clearInterval(timer.current);
-          timer.current = null;
+        api.plans(id).then(setPlans).catch(() => {});
+        if (!extrasLoaded.current) {
+          extrasLoaded.current = true;
+          api.signals(id).then(setSignals).catch(() => {});
+          api.transcript(id).then(setTranscript).catch(() => {});
+          api.profile(id).then(setProfile).catch(() => {});
         }
       }
     } catch (e) {
@@ -183,13 +185,67 @@ export default function VideoPage({
     }
   }, [id]);
 
+  // keep polling (4s) even after processing — background renders and
+  // mining land without a manual reload
   useEffect(() => {
     refresh();
-    timer.current = setInterval(refresh, 2500);
+    timer.current = setInterval(refresh, 4000);
     return () => {
       if (timer.current) clearInterval(timer.current);
     };
   }, [refresh]);
+
+  const grouped = useMemo(() => groupByCategory(clips), [clips]);
+  const flat = useMemo(() => grouped.flatMap(([, g]) => g), [grouped]);
+  const selected = flat.find((c) => c.id === selectedId) ?? flat[0] ?? null;
+
+  const approveClip = useCallback(
+    async (clip: Clip) => {
+      try {
+        await api.render(clip.id);
+        toast("Approved — rendering in background");
+        refresh();
+      } catch (e) {
+        toast(String(e), "err");
+      }
+    },
+    [refresh, toast],
+  );
+
+  const rejectClip = useCallback(
+    async (clip: Clip) => {
+      try {
+        await api.feedback(clip.id, "rejected");
+        refresh();
+      } catch (e) {
+        toast(String(e), "err");
+      }
+    },
+    [refresh, toast],
+  );
+
+  // triage keyboard: ↑/↓ or J/K select, A approve, R reject (Space is the
+  // preview player's); disabled while typing in a field
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (document.activeElement?.tagName ?? "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || !selected) return;
+      const idx = flat.findIndex((c) => c.id === selected.id);
+      if (e.key === "ArrowDown" || e.key === "j") {
+        e.preventDefault();
+        if (idx < flat.length - 1) setSelectedId(flat[idx + 1].id);
+      } else if (e.key === "ArrowUp" || e.key === "k") {
+        e.preventDefault();
+        if (idx > 0) setSelectedId(flat[idx - 1].id);
+      } else if (e.key === "a" && video?.rights_status !== "analysis_only") {
+        approveClip(selected);
+      } else if (e.key === "r") {
+        rejectClip(selected);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [flat, selected, video, approveClip, rejectClip]);
 
   if (error) return <p className="text-red-400">{error}</p>;
   if (!video) return <p className="text-neutral-400">Loading…</p>;
@@ -198,15 +254,21 @@ export default function VideoPage({
     processJob && ["queued", "running"].includes(processJob.status);
   const failed = processJob?.status === "failed";
   const renderAllowed = video.rights_status !== "analysis_only";
+  const undecided = clips.filter((c) => c.status === "candidate").length;
 
   return (
     <div>
-      <div className="mb-2 flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">{video.title || video.id}</h1>
+      <div className="mb-1 flex flex-wrap items-center gap-3">
+        <h1 className="text-xl font-semibold">{video.title || video.id}</h1>
         <RightsBadge status={video.rights_status} />
+        {undecided > 0 && (
+          <span className="rounded-full bg-amber-900/40 px-2.5 py-0.5 text-xs text-amber-300">
+            {undecided} to review
+          </span>
+        )}
       </div>
       {video.rights_note && (
-        <p className="mb-6 text-sm text-neutral-500">{video.rights_note}</p>
+        <p className="mb-4 text-xs text-neutral-500">{video.rights_note}</p>
       )}
 
       {processing && processJob && (
@@ -248,7 +310,7 @@ export default function VideoPage({
           <p className="mt-4 text-xs text-neutral-500">
             {processJob.status === "queued"
               ? "Waiting for the worker — another video is processing ahead of this one."
-              : "Transcription dominates processing time — expect roughly ⅓–½ of the video's length in total. Progress updates live during transcription. You can leave this page and come back."}
+              : "Transcription dominates processing time — expect roughly ⅓–½ of the video's length in total. Progress updates live. You can leave this page and come back."}
           </p>
         </div>
       )}
@@ -260,89 +322,103 @@ export default function VideoPage({
       )}
 
       {!processing && !failed && processJob && (
-        <>
-          {profile && <ProfilePanel profile={profile} />}
-          {signals && video.duration ? (
-            <div className="mb-8">
-              <h2 className="mb-2 text-sm font-medium text-neutral-400">
-                Interest timeline (motion + audio) with selected moments
-              </h2>
-              <Heatmap
-                signals={signals}
-                clips={clips}
-                duration={video.duration}
-              />
-            </div>
-          ) : null}
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div>
+            {profile && <ProfilePanel profile={profile} />}
+            {signals && video.duration ? (
+              <div className="mb-5">
+                <p className="mb-1 text-xs text-neutral-500">
+                  Interest timeline · selected moments
+                </p>
+                <Heatmap
+                  signals={signals}
+                  clips={clips}
+                  duration={video.duration}
+                />
+              </div>
+            ) : null}
 
-          <h2 className="mb-4 text-lg font-semibold">
-            Detected clips{" "}
-            <span className="text-sm font-normal text-neutral-500">
-              ({clips.length})
-            </span>
-          </h2>
-          {clips.length === 0 ? (
-            <p className="text-neutral-400">
-              No clips detected for this video.
-            </p>
-          ) : (
-            <div className="space-y-8">
-              {groupByCategory(clips).map(([type, group]) => (
-                <section key={type}>
-                  <h3 className="mb-3 flex items-center gap-2 text-sm font-medium">
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 text-xs ${cat(type, group[0]?.category_label).chip}`}
-                    >
-                      {cat(type, group[0]?.category_label).label}
-                    </span>
-                    {(() => {
-                      const quota =
-                        profile?.categories.find((c) => c.slug === type)
-                          ?.quota ?? 0;
-                      const under = quota > 0 && group.length < quota;
-                      return (
+            {clips.length === 0 ? (
+              <p className="text-neutral-400">
+                No clips detected for this video.
+              </p>
+            ) : (
+              <div className="space-y-6">
+                {grouped.map(([type, group]) => {
+                  const quota =
+                    profile?.categories.find((c) => c.slug === type)?.quota ??
+                    0;
+                  const live = group.filter((c) => c.status !== "rejected");
+                  const under = quota > 0 && live.length < quota;
+                  return (
+                    <section key={type}>
+                      <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
+                        <span
+                          className={`rounded-full border px-2.5 py-0.5 text-xs ${cat(type, group[0]?.category_label).chip}`}
+                        >
+                          {cat(type, group[0]?.category_label).label}
+                        </span>
                         <span
                           className={
                             under ? "text-amber-400" : "text-neutral-500"
                           }
                         >
-                          {group.length}
-                          {quota ? `/${quota}` : ""} clip
-                          {group.length === 1 && !quota ? "" : "s"}
-                          {under ? " ⚠" : ""}
+                          {live.length}
+                          {quota ? `/${quota}` : ""} clips{under ? " ⚠" : ""}
                         </span>
-                      );
-                    })()}
-                    {profile && transcript?.segments.length ? (
-                      <MineButton videoId={id} slug={type} onDone={refresh} />
-                    ) : null}
-                  </h3>
-                  {plans
-                    .filter((p) => p.category_slug === type)
-                    .map((p) => (
-                      <PlanCard
-                        key={p.id}
-                        plan={p}
-                        renderAllowed={renderAllowed}
-                        onChanged={refresh}
-                      />
-                    ))}
-                  <div className="space-y-4">
-                    {group.map((c) => (
-                      <ClipCard
-                        key={c.id}
-                        clip={c}
-                        renderAllowed={renderAllowed}
-                        onChanged={refresh}
-                        wordTimes={wordTimes}
-                      />
-                    ))}
-                  </div>
-                </section>
-              ))}
-            </div>
-          )}
-        </>
+                        {profile && transcript?.segments.length ? (
+                          <MineButton
+                            videoId={id}
+                            slug={type}
+                            onDone={refresh}
+                          />
+                        ) : null}
+                      </h3>
+                      {plans
+                        .filter((p) => p.category_slug === type)
+                        .map((p) => (
+                          <PlanCard
+                            key={p.id}
+                            plan={p}
+                            renderAllowed={renderAllowed}
+                            onChanged={refresh}
+                          />
+                        ))}
+                      <div className="space-y-1.5">
+                        {group.map((c) => (
+                          <ClipRow
+                            key={c.id}
+                            clip={c}
+                            selected={selected?.id === c.id}
+                            onSelect={() => setSelectedId(c.id)}
+                            onApprove={() => approveClip(c)}
+                            onReject={() => rejectClip(c)}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <aside className="lg:sticky lg:top-20 lg:h-fit">
+            {selected ? (
+              <ClipDetail
+                key={selected.id}
+                clip={selected}
+                renderAllowed={renderAllowed}
+                onChanged={refresh}
+                wordTimes={wordTimes}
+              />
+            ) : (
+              <p className="text-sm text-neutral-500">
+                Select a clip to preview and edit it.
+              </p>
+            )}
+          </aside>
+        </div>
       )}
 
       {!processJob && (

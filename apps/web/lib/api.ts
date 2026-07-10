@@ -17,6 +17,7 @@ export type Video = {
   latest_job?: Job | null;
   clip_count?: number;
   exported_count?: number;
+  review_count?: number;
 };
 
 export type ExportClip = Clip & { video_title: string };

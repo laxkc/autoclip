@@ -168,6 +168,7 @@ def list_videos():
             clips = s.query(db.Clip).filter(db.Clip.video_id == v.id).all()
             d["clip_count"] = len(clips)
             d["exported_count"] = sum(1 for c in clips if c.render_path)
+            d["review_count"] = sum(1 for c in clips if c.status == "candidate")
             out.append(d)
         return out
     finally:

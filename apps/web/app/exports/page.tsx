@@ -5,6 +5,73 @@ import Link from "next/link";
 import { api, ExportClip, fmtTime } from "@/lib/api";
 import { cat } from "@/lib/categories";
 
+type PlanEntry = {
+  day: number;
+  date: string;
+  type: string;
+  line: string;
+  hook: string;
+  rendered: boolean;
+};
+
+function PostingPlanPreview() {
+  const [entries, setEntries] = useState<PlanEntry[] | null>(null);
+  useEffect(() => {
+    fetch("/api/posting-plan")
+      .then((r) => r.json())
+      .then((d) => setEntries(d.entries ?? []))
+      .catch(() => setEntries([]));
+  }, []);
+  if (!entries?.length) return null;
+  return (
+    <details className="mb-6 rounded-xl border border-neutral-800 bg-neutral-900/40">
+      <summary className="cursor-pointer px-4 py-3 text-sm">
+        <span className="font-medium text-neutral-200">
+          📅 Posting plan — next {Math.min(7, entries.length)} days
+        </span>
+        <span className="ml-2 text-neutral-500">
+          {entries.length} days scheduled · daily line rotation, weekly
+          compilation anchors
+        </span>
+      </summary>
+      <div className="border-t border-neutral-800 px-4 py-3">
+        <table className="w-full text-xs">
+          <tbody>
+            {entries.slice(0, 7).map((e) => (
+              <tr key={e.day} className="border-b border-neutral-800/60 last:border-0">
+                <td className="py-1.5 pr-3 text-neutral-500">{e.date}</td>
+                <td className="pr-3">
+                  <span className="rounded bg-neutral-800 px-1.5 py-0.5 text-neutral-300">
+                    {e.type}
+                  </span>
+                </td>
+                <td className="pr-3 text-neutral-400">{e.line}</td>
+                <td className="truncate text-neutral-200">{e.hook}</td>
+                <td className="pl-2 text-right">{e.rendered ? "✅" : "·"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="mt-3 flex gap-2">
+          <a
+            href="/api/posting-plan?format=csv"
+            className="rounded-md bg-amber-500 px-3 py-1.5 text-xs font-medium text-neutral-950 hover:bg-amber-400"
+          >
+            ⬇ Full plan (CSV)
+          </a>
+          <a
+            href="/api/posting-plan"
+            target="_blank"
+            className="rounded-md border border-neutral-700 px-3 py-1.5 text-xs text-neutral-400 hover:border-neutral-500"
+          >
+            JSON
+          </a>
+        </div>
+      </div>
+    </details>
+  );
+}
+
 export default function ExportsPage() {
   const [clips, setClips] = useState<ExportClip[] | null>(null);
   const [filter, setFilter] = useState<string>("all");
@@ -55,22 +122,6 @@ export default function ExportsPage() {
             each line is a repeatable posting format.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <a
-            href="/api/posting-plan?format=csv"
-            className="rounded-md border border-neutral-600 px-4 py-2 text-sm text-neutral-200 hover:border-amber-500 hover:text-amber-300"
-            title="3-week batch schedule: daily pillar rotation, weekly compilation anchors"
-          >
-            📅 Posting plan (CSV)
-          </a>
-          <a
-            href="/api/posting-plan"
-            target="_blank"
-            className="rounded-md border border-neutral-700 px-3 py-2 text-sm text-neutral-400 hover:border-neutral-500"
-          >
-            JSON
-          </a>
-        </div>
         {shown.some((c) => c.render_path) && (
           <a
             href={`/api/exports/zip${filter === "all" ? "" : `?label=${encodeURIComponent(filter)}`}`}
@@ -81,6 +132,8 @@ export default function ExportsPage() {
           </a>
         )}
       </div>
+
+      <PostingPlanPreview />
 
       {clips.length === 0 ? (
         <div className="rounded-xl border border-dashed border-neutral-700 p-16 text-center text-neutral-400">

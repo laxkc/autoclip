@@ -17,7 +17,11 @@ function StatusChip({ v }: { v: Video }) {
       </span>
     );
   if (job.status === "done")
-    return (
+    return v.review_count ? (
+      <span className="rounded-full bg-amber-900/40 px-2 py-0.5 text-xs font-medium text-amber-300">
+        {v.review_count} to review
+      </span>
+    ) : (
       <span className="rounded-full bg-emerald-900/40 px-2 py-0.5 text-xs text-emerald-300">
         {v.clip_count ?? 0} clips
         {v.exported_count ? ` · ${v.exported_count} exported` : ""}
