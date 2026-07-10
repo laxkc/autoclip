@@ -79,6 +79,35 @@ class Clip(Base):
     render_settings: Mapped[str] = mapped_column(Text, default="{}")
 
 
+class ContentPlan(Base):
+    """AI-proposed compilation/series for one content line (docs/09 7b)."""
+
+    __tablename__ = "content_plans"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    video_id: Mapped[str] = mapped_column(ForeignKey("videos.id"))
+    category_slug: Mapped[str] = mapped_column(String, default="")
+    category_label: Mapped[str] = mapped_column(String, default="")
+    kind: Mapped[str] = mapped_column(String, default="compilation")
+    title: Mapped[str] = mapped_column(Text, default="")
+    hook: Mapped[str] = mapped_column(Text, default="")
+    segments: Mapped[str] = mapped_column(Text, default="[]")  # ordered json
+    reasoning: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String, default="proposed")
+    render_paths: Mapped[str] = mapped_column(Text, default="[]")  # json list
+    created_at: Mapped[str] = mapped_column(String, default=_now)
+
+
+def plan_to_dict(p: ContentPlan) -> dict:
+    return {
+        "id": p.id, "video_id": p.video_id,
+        "category_slug": p.category_slug, "category_label": p.category_label,
+        "kind": p.kind, "title": p.title, "hook": p.hook,
+        "segments": json.loads(p.segments or "[]"),
+        "reasoning": p.reasoning, "status": p.status,
+        "render_paths": json.loads(p.render_paths or "[]"),
+    }
+
+
 class Feedback(Base):
     __tablename__ = "feedback"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

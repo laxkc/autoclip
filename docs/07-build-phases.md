@@ -98,8 +98,17 @@ compilation/series builder, production board UI, posting plan export.
 filled exactly to quota (4 each), 35 semantic nominations spread across the
 whole video, zero fallback. Fix along the way: scoring is now CHUNKED
 (SCORING_BATCH_SIZE=14 per call) — 40 verdicts in one call exceeded the
-timeout; a failed chunk now costs only that chunk. Remaining: 7b
-compilation builder, 7c production board, 7d posting plan.
+timeout; a failed chunk now costs only that chunk. Remaining after 7b: 7c production board, 7d posting plan.
+
+**7b ✅ ACCEPTED 2026-07-10:** AI content plans per filled line (compilation
+with ordered beats or Part-1/2/3 series), multi-clip renderer (uniform
+segment encode + concat stream-copy, hook card on beat 1, PART n hooks for
+series), plan cards in the UI. Verified end-to-end on an owned narrated
+test video: profiler invented cooking lines, planner produced "3 kitchen
+disasters that got out of hand", rendered 41s 1080x1920 compilation from 3
+beats. Fix found by testing: nomination merge used min-size overlap and
+swallowed every beat inside a large signal window — now requires mutual
+coverage (max). E2E 15/15.
 
 ## Phase 6 — Dynamic categories  ✅ DONE 2026-07-09 (design: docs/08)
 

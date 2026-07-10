@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import config, db
 from .library import VideoLibrary
+from .llm import adapter
 from .pipeline import apply_trim, run_analysis, select_clips
 from .schemas import Candidate, ClipVerdict, Signals, Transcript, VideoMeta
 from .stages import render
@@ -108,6 +109,69 @@ def _run_process_job(s, job: db.Job) -> None:
         ))
     s.commit()
 
+    # Phase 7b (docs/09): propose one content plan per filled line
+    if result.profile:
+        job.stage = "planning"
+        s.commit()
+        s.query(db.ContentPlan).filter(
+            db.ContentPlan.video_id == video.id,
+            db.ContentPlan.status == "proposed").delete()
+        rows = s.query(db.Clip).filter(
+            db.Clip.video_id == video.id,
+            db.Clip.status != "rejected").all()
+        by_line: dict[str, list[dict]] = {}
+        for c in rows:
+            if c.clip_type and c.clip_type != "other":
+                by_line.setdefault(c.clip_type, []).append({
+                    "id": c.id, "start": c.start_time, "end": c.end_time,
+                    "score": c.score, "hook": c.hook,
+                    "excerpt": (c.caption or c.reason or "")[:120],
+                })
+        by_line = {k: v for k, v in by_line.items()
+                   if len(v) >= config.LINE_MIN_CLIPS}
+        labels = {c.slug: c.label for c in result.profile.categories}
+        valid_ids = {c.id for c in rows}
+        for plan in adapter.plan_content(result.profile, by_line):
+            segs = [sg for sg in plan.segments if sg.clip_id in valid_ids]
+            if len(segs) < 2:
+                continue
+            s.add(db.ContentPlan(
+                video_id=video.id, category_slug=plan.category,
+                category_label=labels.get(plan.category, plan.category),
+                kind=plan.kind, title=plan.title, hook=plan.hook,
+                segments=json.dumps([sg.model_dump() for sg in segs]),
+                reasoning=plan.reasoning,
+            ))
+        s.commit()
+
+
+def _run_render_plan_job(s, job: db.Job) -> None:
+    plan = s.get(db.ContentPlan, job.params["plan_id"])
+    video = s.get(db.Video, plan.video_id)
+    if video.rights_status == "analysis_only":
+        raise RightsError(
+            "video is analysis_only — rendering and export are not permitted")
+
+    lib = VideoLibrary(video.id)
+    meta = VideoMeta.model_validate(lib.read_json(lib.meta))
+    transcript = Transcript.model_validate(lib.read_json(lib.transcript))
+    signals = (Signals.model_validate(lib.read_json(lib.signals))
+               if lib.signals.exists() else None)
+    clips_by_id = {
+        c.id: {"start_time": c.start_time, "end_time": c.end_time,
+               "hook": c.hook}
+        for c in s.query(db.Clip).filter(db.Clip.video_id == video.id)
+    }
+    job.stage = "render"
+    job.progress_pct = 10
+    s.commit()
+
+    paths = render.render_plan(lib, meta, transcript,
+                               db.plan_to_dict(plan), clips_by_id, signals)
+    plan.render_paths = json.dumps(paths)
+    plan.status = "rendered"
+    s.commit()
+
 
 def _run_render_job(s, job: db.Job) -> None:
     clip = s.get(db.Clip, job.params["clip_id"])
@@ -146,7 +210,8 @@ def _run_render_job(s, job: db.Job) -> None:
     s.commit()
 
 
-HANDLERS = {"process": _run_process_job, "render": _run_render_job}
+HANDLERS = {"process": _run_process_job, "render": _run_render_job,
+            "render_plan": _run_render_plan_job}
 
 
 def _recover_orphans() -> None:

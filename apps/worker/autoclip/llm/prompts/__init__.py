@@ -176,6 +176,61 @@ Respond with ONLY a JSON array (no prose, no markdown fence), each element:
 {json.dumps(MINING_EXAMPLE[0], indent=2)}"""
 
 
+PLAN_EXAMPLE = {
+    "category": "danger-and-peril",
+    "kind": "compilation",
+    "title": "5 closest calls in the wild",
+    "hook": "Number 3 shouldn't have survived this",
+    "segments": [
+        {"clip_id": 41, "start": 1846.0, "end": 1858.0,
+         "beat_note": "strongest hook — open on the chase"},
+        {"clip_id": 44, "start": 112.5, "end": 124.0,
+         "beat_note": "escalation — bigger predator"},
+        {"clip_id": 42, "start": 1392.0, "end": 1406.5,
+         "beat_note": "payoff + loopable ending"},
+    ],
+    "reasoning": "escalating stakes, ends on the loopable escape",
+}
+
+
+def build_planning_prompt(profile: VideoProfile,
+                          clips_by_line: dict[str, list[dict]]) -> str:
+    """Content plans per filled line (docs/09 7b): ordered multi-clip
+    compilations or Part-1/2/3 series, built like an editor would."""
+    blocks = []
+    for slug, clips in clips_by_line.items():
+        cat = next((c for c in profile.categories if c.slug == slug), None)
+        label = cat.label if cat else slug
+        lines = [f"LINE {slug} ({label}) — {len(clips)} clips:"]
+        for c in clips:
+            lines.append(
+                f"  clip_id {c['id']}: {c['start']:.1f}-{c['end']:.1f}s "
+                f"score {c['score']:.1f} hook \"{c['hook']}\" — {c['excerpt']}")
+        blocks.append("\n".join(lines))
+
+    return f"""You are a short-form video editor assembling finished content from pre-cut clips. Video: {profile.video_kind} for {profile.audience}.
+
+For EACH content line below, propose exactly ONE plan — the strongest format for that material:
+- "compilation": one video from 3-5 beats. Order matters: open with the
+  strongest hook beat, escalate through the middle, end on the most
+  loopable/satisfying beat. Each beat is a SUB-WINDOW of a clip (5-20s,
+  within that clip's start/end). Total 30-90 seconds.
+- "series": 3 standalone parts posted separately (Part 1/2/3) with a
+  consistent hook format across parts; each part is one full clip
+  (segment = the whole clip window).
+
+Also write a compilation/series title and a scroll-stopping opening hook
+(max 9 words). beat_note explains each beat's position in one phrase.
+
+CLIPS BY LINE
+{chr(10).join(blocks)}
+
+OUTPUT
+Respond with ONLY a JSON array (no prose, no markdown fence), one plan per
+line, each shaped exactly like:
+{json.dumps(PLAN_EXAMPLE, indent=2)}"""
+
+
 def _rubric_block(preset: str, profile: Optional[VideoProfile]) -> tuple[str, str]:
     """(rubric text, allowed clip_type instruction) — dynamic when a profile
     exists (docs/08), legacy preset rubric otherwise (docs/06)."""

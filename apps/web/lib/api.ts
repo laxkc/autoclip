@@ -70,6 +70,20 @@ export type VideoProfile = {
   signal_emphasis: Record<string, number>;
 };
 
+export type ContentPlan = {
+  id: number;
+  video_id: string;
+  category_slug: string;
+  category_label: string;
+  kind: "compilation" | "series";
+  title: string;
+  hook: string;
+  segments: { clip_id: number; start: number; end: number; beat_note: string }[];
+  reasoning: string;
+  status: "proposed" | "rendered";
+  render_paths: string[];
+};
+
 export type Transcript = {
   language: string;
   segments: {
@@ -107,6 +121,12 @@ export const api = {
     fetch(`/api/videos/${videoId}/transcript`).then((r) => j<Transcript>(r)),
   profile: (videoId: string) =>
     fetch(`/api/videos/${videoId}/profile`).then((r) => j<VideoProfile>(r)),
+  plans: (videoId: string) =>
+    fetch(`/api/videos/${videoId}/plans`).then((r) => j<ContentPlan[]>(r)),
+  renderPlan: (planId: number) =>
+    fetch(`/api/plans/${planId}/render`, { method: "POST" }).then((r) =>
+      j<{ job_id: number }>(r),
+    ),
   deleteVideo: (videoId: string) =>
     fetch(`/api/videos/${videoId}`, { method: "DELETE" }).then((r) =>
       j<{ deleted: string }>(r),

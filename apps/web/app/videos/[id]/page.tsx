@@ -4,6 +4,7 @@ import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   Clip,
+  ContentPlan,
   Job,
   Signals,
   Transcript,
@@ -12,6 +13,7 @@ import {
 } from "@/lib/api";
 import { cat } from "@/lib/categories";
 import ClipCard from "@/components/ClipCard";
+import PlanCard from "@/components/PlanCard";
 import Heatmap from "@/components/Heatmap";
 import RightsBadge from "@/components/RightsBadge";
 
@@ -90,6 +92,7 @@ export default function VideoPage({
   const [signals, setSignals] = useState<Signals | null>(null);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
   const [profile, setProfile] = useState<VideoProfile | null>(null);
+  const [plans, setPlans] = useState<ContentPlan[]>([]);
   const [error, setError] = useState("");
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -120,6 +123,10 @@ export default function VideoPage({
         api
           .profile(id)
           .then(setProfile)
+          .catch(() => {});
+        api
+          .plans(id)
+          .then(setPlans)
           .catch(() => {});
         if (timer.current) {
           clearInterval(timer.current);
@@ -248,6 +255,16 @@ export default function VideoPage({
                       {group.length} clip{group.length === 1 ? "" : "s"}
                     </span>
                   </h3>
+                  {plans
+                    .filter((p) => p.category_slug === type)
+                    .map((p) => (
+                      <PlanCard
+                        key={p.id}
+                        plan={p}
+                        renderAllowed={renderAllowed}
+                        onChanged={refresh}
+                      />
+                    ))}
                   <div className="space-y-4">
                     {group.map((c) => (
                       <ClipCard

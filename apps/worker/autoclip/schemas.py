@@ -110,6 +110,26 @@ class MinedMoment(BaseModel):
     note: str = ""
 
 
+class PlanSegment(BaseModel):
+    """One beat of a compilation/series: a sub-window of an existing clip."""
+
+    clip_id: int
+    start: float
+    end: float
+    beat_note: str = ""  # why this beat sits at this position
+
+
+class PlanProposal(BaseModel):
+    """AI-proposed content plan for one line (docs/09 Phase 7b)."""
+
+    category: str
+    kind: Literal["compilation", "series"] = "compilation"
+    title: str = ""
+    hook: str = ""
+    segments: list[PlanSegment] = []
+    reasoning: str = ""
+
+
 class TrimSuggestion(BaseModel):
     """Offsets outside ±5s are clamped, not rejected (docs/04) — an
     over-eager trim from Claude must not cost a clip its verdict."""

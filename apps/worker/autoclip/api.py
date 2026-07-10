@@ -401,6 +401,58 @@ def list_jobs(video_id: str):
         s.close()
 
 
+@app.get("/videos/{video_id}/plans")
+def list_plans(video_id: str):
+    """Content plans (compilations/series) proposed per line (docs/09 7b)."""
+    s = db.session()
+    try:
+        _video_or_404(s, video_id)
+        rows = s.execute(
+            select(db.ContentPlan)
+            .where(db.ContentPlan.video_id == video_id)
+            .order_by(db.ContentPlan.id)).scalars().all()
+        return [db.plan_to_dict(p) for p in rows]
+    finally:
+        s.close()
+
+
+@app.post("/plans/{plan_id}/render")
+def render_plan_endpoint(plan_id: int):
+    s = db.session()
+    try:
+        plan = s.get(db.ContentPlan, plan_id)
+        if not plan:
+            raise HTTPException(404, "plan not found")
+        video = _video_or_404(s, plan.video_id)
+        if video.rights_status == "analysis_only":
+            raise HTTPException(
+                403, "video is analysis_only — rendering is not permitted")
+        job = db.Job(video_id=video.id, kind="render_plan",
+                     params={"plan_id": plan_id})
+        s.add(job)
+        s.commit()
+        return {"job_id": job.id}
+    finally:
+        s.close()
+
+
+@app.get("/plans/{plan_id}/file")
+def plan_file(plan_id: int, part: int = 0):
+    import json as _json
+    s = db.session()
+    try:
+        plan = s.get(db.ContentPlan, plan_id)
+    finally:
+        s.close()
+    if not plan:
+        raise HTTPException(404, "plan not found")
+    paths = _json.loads(plan.render_paths or "[]")
+    if part >= len(paths) or not Path(paths[part]).exists():
+        raise HTTPException(404, "plan not rendered yet")
+    return FileResponse(paths[part], media_type="video/mp4",
+                        filename=Path(paths[part]).name)
+
+
 @app.get("/jobs/{job_id}")
 def get_job(job_id: int):
     s = db.session()

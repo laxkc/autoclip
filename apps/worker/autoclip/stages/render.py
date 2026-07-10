@@ -47,20 +47,14 @@ def _run_ffmpeg(args: list[str]) -> None:
         raise RuntimeError(f"ffmpeg failed: {proc.stderr[-800:]}")
 
 
-def render_clip(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
-                verdict: ClipVerdict, start: float, end: float,
-                index: int, crop_x_offset: int = 0) -> str:
-    if meta.rights_status == "analysis_only":
-        raise RightsError(
-            "video is analysis_only — rendering and export are not permitted")
-
+def _render_segment(lib: VideoLibrary, transcript: Transcript,
+                    start: float, end: float, out: Path, hook: str,
+                    crop_x_offset: int = 0) -> None:
+    """Trim + 9:16 crop + subtitles + hook + loudnorm → one MP4 segment.
+    Identical encode settings across segments so concat can stream-copy."""
     duration = end - start
-    name = f"clip_{index:02d}_{_slug(verdict.clip_type)}_{duration:.0f}s.mp4"
-    out = lib.clips_dir / name
-
-    ass_path = lib.clips_dir / f"clip_{index:02d}.ass"
-    ass_path.write_text(
-        subtitles.build_ass(transcript, start, end, verdict.hook))
+    ass_path = out.with_suffix(".ass")
+    ass_path.write_text(subtitles.build_ass(transcript, start, end, hook))
 
     w, h = config.RENDER_WIDTH, config.RENDER_HEIGHT
     # escape for filtergraph: ' and : inside the ass path
@@ -82,8 +76,8 @@ def render_clip(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
             "-i", str(lib.source),
             "-vf", vf, "-af", config.LOUDNORM,
             *video_opts,
-            "-c:a", "aac", "-b:a", "192k",
-            "-movflags", "+faststart",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+            "-r", "30", "-movflags", "+faststart",
             str(out),
         ]
 
@@ -91,6 +85,20 @@ def render_clip(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
         _run_ffmpeg(cmd(config.VIDEO_ENCODER))
     except RuntimeError:
         _run_ffmpeg(cmd("libx264"))
+
+
+def render_clip(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
+                verdict: ClipVerdict, start: float, end: float,
+                index: int, crop_x_offset: int = 0) -> str:
+    if meta.rights_status == "analysis_only":
+        raise RightsError(
+            "video is analysis_only — rendering and export are not permitted")
+
+    duration = end - start
+    name = f"clip_{index:02d}_{_slug(verdict.clip_type)}_{duration:.0f}s.mp4"
+    out = lib.clips_dir / name
+    _render_segment(lib, transcript, start, end, out, verdict.hook,
+                    crop_x_offset)
 
     sidecar = lib.clips_dir / f"clip_{index:02d}.json"
     sidecar.write_text(json.dumps({
@@ -110,3 +118,68 @@ def render_clip(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
         "rendered_at": datetime.now().isoformat(timespec="seconds"),
     }, indent=2))
     return str(out)
+
+
+def render_plan(lib: VideoLibrary, meta: VideoMeta, transcript: Transcript,
+                plan: dict, clips_by_id: dict[int, dict],
+                signals=None) -> list[str]:
+    """Phase 7b (docs/09): render a content plan.
+    compilation → segments rendered uniformly then concat-copied into ONE
+    MP4 (hard cuts, hook card on the first beat). series → one MP4 per part
+    with "PART n:" hooks. Returns output paths."""
+    if meta.rights_status == "analysis_only":
+        raise RightsError(
+            "video is analysis_only — rendering and export are not permitted")
+
+    ffmpeg_bin, _ = config.ffmpeg_paths()
+    seg_paths: list[Path] = []
+    n_parts = len(plan["segments"])
+    for i, seg in enumerate(plan["segments"]):
+        clip = clips_by_id.get(seg["clip_id"])
+        if not clip:
+            continue
+        # clamp the beat inside its clip; keep beats sane (3s minimum)
+        start = max(clip["start_time"], float(seg["start"]))
+        end = min(clip["end_time"], float(seg["end"]))
+        if end - start < 3.0:
+            start, end = clip["start_time"], clip["end_time"]
+        crop_x = 0
+        if signals is not None:
+            crop_x = subject_crop_offset(signals, meta, start, end)
+        if plan["kind"] == "series":
+            hook = f"PART {i + 1}/{n_parts}: {clip.get('hook') or plan['hook']}"
+        else:
+            hook = plan["hook"] if i == 0 else ""
+        seg_out = lib.clips_dir / f"plan_{plan['id']}_seg{i:02d}.mp4"
+        _render_segment(lib, transcript, start, end, seg_out, hook, crop_x)
+        seg_paths.append(seg_out)
+
+    if not seg_paths:
+        raise RuntimeError("plan had no renderable segments")
+
+    if plan["kind"] == "series":
+        finals = []
+        for i, p in enumerate(seg_paths):
+            final = lib.clips_dir / (
+                f"plan_{plan['id']}_{_slug(plan['category_slug'])}"
+                f"_part{i + 1}.mp4")
+            p.rename(final)
+            finals.append(str(final))
+        return finals
+
+    # compilation: concat with stream copy (segments share encode params)
+    concat_list = lib.clips_dir / f"plan_{plan['id']}_concat.txt"
+    concat_list.write_text(
+        "".join(f"file '{p}'\n" for p in seg_paths))
+    out = lib.clips_dir / (
+        f"plan_{plan['id']}_{_slug(plan['category_slug'])}_compilation.mp4")
+    _run_ffmpeg([
+        ffmpeg_bin, "-y", "-v", "error", "-f", "concat", "-safe", "0",
+        "-i", str(concat_list), "-c", "copy",
+        "-movflags", "+faststart", str(out),
+    ])
+    for p in seg_paths:
+        p.unlink(missing_ok=True)
+        p.with_suffix(".ass").unlink(missing_ok=True)
+    concat_list.unlink(missing_ok=True)
+    return [str(out)]

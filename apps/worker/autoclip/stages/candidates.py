@@ -182,7 +182,11 @@ def run(lib: VideoLibrary, signals: Signals, scenes: SceneList,
         merged = False
         for i, (interest, s, e, aligned, tag) in enumerate(scored):
             overlap = min(e, n_end) - max(s, n_start)
-            if overlap > 0.5 * min(e - s, n_end - n_start):
+            # merge only when the windows mostly cover EACH OTHER — a short
+            # beat inside a long signal window is a distinct moment, not a
+            # duplicate (max, not min: min swallowed every nomination that
+            # fell inside a big blob)
+            if overlap > 0.5 * max(e - s, n_end - n_start):
                 if not tag:
                     scored[i] = (interest, s, e, aligned, m.category)
                 merged = True

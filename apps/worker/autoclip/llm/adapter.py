@@ -190,6 +190,37 @@ Reply with ONLY the hook text — no quotes, no explanation."""
     return hook
 
 
+def plan_content(profile: VideoProfile,
+                 clips_by_line: dict[str, list[dict]]) -> list["PlanProposal"]:
+    """Phase 7b (docs/09): one call proposing a compilation or series per
+    filled line. Segment windows are validated/clamped against their clips
+    by the caller. Empty list on failure — singles still exist."""
+    from ..schemas import PlanProposal
+    from .prompts import build_planning_prompt
+
+    if not clips_by_line:
+        return []
+    prompt = build_planning_prompt(profile, clips_by_line)
+    for attempt in range(config.CLAUDE_MAX_RETRIES + 1):
+        try:
+            reply = claude_code.ask(prompt)
+            raw = claude_code.extract_json_array(reply)
+            plans = []
+            for item in raw:
+                try:
+                    plans.append(PlanProposal.model_validate(item))
+                except ValidationError as e:
+                    log.warning("invalid plan skipped: %s", e.errors()[:2])
+            if plans:
+                return plans
+        except claude_code.ClaudeCodeError as e:
+            log.warning("planning attempt %d failed: %s", attempt + 1, e)
+            if attempt < config.CLAUDE_MAX_RETRIES:
+                import time
+                time.sleep(config.CLAUDE_RETRY_BACKOFF_SEC)
+    return []
+
+
 def _score_chunk(meta: VideoMeta, chunk: list[Candidate], preset: str,
                  profile: "VideoProfile | None") -> list[ClipVerdict]:
     """One scoring call over a bounded batch, with validation + retries."""
