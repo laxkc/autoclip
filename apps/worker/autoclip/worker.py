@@ -259,8 +259,16 @@ def _run_render_job(s, job: db.Job) -> None:
     meta = VideoMeta.model_validate(lib.read_json(lib.meta))
     transcript = Transcript.model_validate(lib.read_json(lib.transcript))
 
-    # user-set crop wins; otherwise center on the detected subject
+    # user-set crop wins; else SAM3 subject track; else YOLO median
     crop_x = int(job.params.get("crop_x_offset", 0))
+    if crop_x == 0:
+        from . import sam3
+        cx = sam3.crop_cx(lib, clip.start_time, clip.end_time)
+        if cx is not None:
+            scale = config.RENDER_HEIGHT / meta.height
+            margin = max(0.0, meta.width * scale - config.RENDER_WIDTH)
+            crop_x = int(max(-margin / 2,
+                             min(margin / 2, (cx - 0.5) * margin)))
     if crop_x == 0 and lib.signals.exists():
         signals = Signals.model_validate(lib.read_json(lib.signals))
         crop_x = render.subject_crop_offset(

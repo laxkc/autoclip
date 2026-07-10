@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import config
+from . import config, sam3
 from .library import VideoLibrary, make_video_id
 from .llm import adapter
 from .schemas import (Candidate, CandidateList, ClipVerdict, Transcript,
@@ -205,14 +205,46 @@ def run_analysis(source: Path, preset_name: str, rights: str,
         # per-line semantic mining (docs/09): coverage, not just peaks
         nominations = adapter.mine_moments(
             lib, meta, _full_transcript_text(transcript), profile,
-            force=force)
+            force=force) or []
         pool_override = 2 * sum(c.quota for c in profile.categories)
+
+        # SAM 3 visual mining (docs/10): when the video is visually driven
+        # (little/no speech), concept presence sweeps replace the transcript
+        # as the source of nominations
+        speech_cov = (sum(s.end - s.start for s in transcript.segments)
+                      / max(meta.duration, 1.0))
+        if (profile.visual_subjects
+                and speech_cov < config.SAM3_SPEECH_COVERAGE_MAX
+                and sam3.available()):
+            sv_id = sam3.ensure_video(lib, meta)
+            if sv_id:
+                report("candidates", STAGE_PCT["profile"])
+                moments = sam3.find(sv_id, profile.visual_subjects) or {}
+                from .schemas import MinedMoment
+                for concept, ms in moments.items():
+                    for m in ms[:6]:
+                        nominations.append(MinedMoment(
+                            start=m["start"], end=m["end"],
+                            note=f"{concept} visible "
+                                 f"(peak conf {m['peak_conf']:.2f})"))
 
     report("candidates", STAGE_PCT["profile"])
     cand_list = candidates.run(lib, sig, scene_list, transcript,
                                preset, meta.duration,
                                nominations=nominations,
                                pool_override=pool_override, force=force)
+
+    # SAM 3 track enrichment (docs/10): visual event strings on the windows
+    # Claude is about to score — only for visually-driven videos
+    if (profile and profile.visual_subjects and not no_llm
+            and (sum(s.end - s.start for s in transcript.segments)
+                 / max(meta.duration, 1.0)) < config.SAM3_SPEECH_COVERAGE_MAX
+            and sam3.available()):
+        sv_id = sam3.ensure_video(lib, meta)
+        if sv_id:
+            sam3.enrich_candidates(lib, sv_id, cand_list.candidates,
+                                   profile.visual_subjects)
+            lib.write_model(lib.candidates, cand_list)
 
     report("scoring", STAGE_PCT["candidates"])
     fallback = False

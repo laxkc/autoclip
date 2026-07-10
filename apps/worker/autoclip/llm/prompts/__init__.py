@@ -31,6 +31,7 @@ PROFILE_EXAMPLE = {
         },
     ],
     "signal_emphasis": {"speech_density": 0.9, "audio_spike": 0.5, "motion": 0.2},
+    "visual_subjects": ["host", "guest", "laptop"],
 }
 
 
@@ -58,6 +59,9 @@ TASK
 3. Rate which detection signals matter for finding these moments
    (0.0-1.0 each): motion, audio_spike, audio_energy, speech_density,
    scene_change, subject_presence.
+4. List 2-5 visual_subjects: the concrete things VISIBLE in this video
+   (short noun phrases a vision model can find: "duckling", "bear cub",
+   "person", "frying pan"). Base them on the title and transcript.
 
 OUTPUT
 Respond with ONLY a JSON object (no prose, no markdown fence) shaped exactly like:

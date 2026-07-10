@@ -154,7 +154,25 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 # are 0-1 normalized and timestamps fall inside [10, 40]
 ```
 
-## What AutoClip will do with it (integration plan, our side)
+## Integration status — LIVE (2026-07-10)
+
+The user's service runs on an NVIDIA L4, reached via SSH tunnel at
+`http://localhost:8001` (no auth; direct IP firewalled). Differences from
+the draft contract adopted: no bearer token, `status: "error"` (not
+"failed"), `tracks` keyed by concept, `/find` returns `moments` time
+ranges. Integrated in `autoclip/sam3.py` + pipeline:
+- profile now names `visual_subjects`; when speech coverage < 25% and the
+  service is healthy, `/find` nominates windows and `/track` events
+  ("N ducklings in frame", enters/exits/close-up/converge) are appended to
+  candidate signal summaries before scoring
+- render crop prefers the SAM3 primary-subject center (cached per window)
+  over the YOLO median; user-set offset still wins
+- verified end-to-end on a fully silent duckling video: 12/15 candidates
+  enriched, 9 clips with visually-derived hooks, no fallback
+- fix found: videos with NO audio stream crashed the audio stage — it now
+  synthesizes silence
+
+## What AutoClip will do with it (original integration plan)
 
 1. `config`: `AUTOCLIP_SAM3_URL` / `AUTOCLIP_SAM3_TOKEN`; health-probe at
    worker start.

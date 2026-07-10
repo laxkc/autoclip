@@ -99,6 +99,7 @@ class VideoProfile(BaseModel):
     summary: str = ""
     categories: list[ClipCategory] = []
     signal_emphasis: dict[str, float] = {}
+    visual_subjects: list[str] = []  # concrete visible subjects for SAM3
 
 
 class MinedMoment(BaseModel):

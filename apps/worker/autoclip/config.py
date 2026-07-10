@@ -55,6 +55,16 @@ CLAUDE_MAX_RETRIES = 2
 CLAUDE_RETRY_BACKOFF_SEC = 15  # transient failures (rate pressure) need air
 SCORING_BATCH_SIZE = 14  # verdicts per call — 40 in one call exceeds timeouts
 
+# --- SAM 3 visual tracking service (docs/10; user-hosted cloud GPU) ---
+SAM3_URL = os.environ.get("AUTOCLIP_SAM3_URL", "http://localhost:8001").rstrip("/")
+SAM3_TRACK_FPS = 2          # cheap default; the L4 processes ~3-4 fps
+SAM3_FIND_FPS = 0.5
+SAM3_MIN_CONF = 0.4
+SAM3_MAX_TRACK_WINDOWS = 12  # per video — the GPU is serial
+SAM3_POLL_SEC = 3
+SAM3_JOB_TIMEOUT_SEC = 420
+SAM3_SPEECH_COVERAGE_MAX = 0.25  # visual layer engages below this
+
 # --- render (docs/03 stage 8) ---
 RENDER_WIDTH = 1080
 RENDER_HEIGHT = 1920
