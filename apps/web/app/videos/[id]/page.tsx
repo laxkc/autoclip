@@ -345,28 +345,28 @@ export default function VideoPage({
       )}
 
       {!processing && !failed && processJob && (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <div>
-            {profile && <ProfilePanel profile={profile} />}
-            {signals && video.duration ? (
-              <div className="mb-5">
-                <p className="mb-1 text-xs text-neutral-500">
-                  Interest timeline · selected moments
-                </p>
-                <Heatmap
-                  signals={signals}
-                  clips={clips}
-                  duration={video.duration}
-                />
-              </div>
-            ) : null}
-
+        <>
+          {profile && <ProfilePanel profile={profile} />}
+          {signals && video.duration ? (
+            <div className="mb-4">
+              <p className="mb-1 text-xs text-neutral-500">
+                Interest timeline · selected moments
+              </p>
+              <Heatmap
+                signals={signals}
+                clips={clips}
+                duration={video.duration}
+              />
+            </div>
+          ) : null}
+        <div className="grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
+          <div className="lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto lg:pr-1">
             {clips.length === 0 ? (
               <p className="text-neutral-400">
                 No clips detected for this video.
               </p>
             ) : (
-              <div className="space-y-6">
+              <div className="space-y-4">
                 {grouped.map(([type, group]) => {
                   const quota =
                     profile?.categories.find((c) => c.slug === type)?.quota ??
@@ -375,19 +375,19 @@ export default function VideoPage({
                   const under = quota > 0 && live.length < quota;
                   return (
                     <section key={type}>
-                      <h3 className="mb-2 flex items-center gap-2 text-sm font-medium">
+                      <h3 className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">
                         <span
-                          className={`rounded-full border px-2.5 py-0.5 text-xs ${cat(type, group[0]?.category_label).chip}`}
+                          className={`truncate rounded-full border px-2 py-0.5 text-[10px] ${cat(type, group[0]?.category_label).chip}`}
                         >
                           {cat(type, group[0]?.category_label).label}
                         </span>
                         <span
-                          className={
+                          className={`text-[10px] ${
                             under ? "text-amber-400" : "text-neutral-500"
-                          }
+                          }`}
                         >
                           {live.length}
-                          {quota ? `/${quota}` : ""} clips{under ? " ⚠" : ""}
+                          {quota ? `/${quota}` : ""}{under ? " ⚠" : ""}
                         </span>
                         {profile && transcript?.segments.length ? (
                           <MineButton
@@ -402,7 +402,7 @@ export default function VideoPage({
                             title="Download all rendered clips in this line (bit-identical files, zero re-encoding)"
                             className="ml-auto rounded-md border border-neutral-700 px-2.5 py-0.5 text-xs text-neutral-300 transition-colors hover:border-amber-500 hover:text-amber-300"
                           >
-                            ↓ all (
+                            ↓ (
                             {group.filter((c) => c.render_path).length})
                           </a>
                         )}
@@ -417,7 +417,7 @@ export default function VideoPage({
                             onChanged={refresh}
                           />
                         ))}
-                      <div className="space-y-1.5">
+                      <div className="space-y-1">
                         {group.map((c) => (
                           <ClipRow
                             key={c.id}
@@ -436,7 +436,7 @@ export default function VideoPage({
             )}
           </div>
 
-          <aside className="lg:sticky lg:top-20 lg:h-fit">
+          <div className="min-w-0">
             {selected ? (
               <ClipDetail
                 key={selected.id}
@@ -451,8 +451,9 @@ export default function VideoPage({
                 Select a clip to preview and edit it.
               </p>
             )}
-          </aside>
+          </div>
         </div>
+        </>
       )}
 
       {!processJob && (

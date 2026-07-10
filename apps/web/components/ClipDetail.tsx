@@ -463,9 +463,10 @@ export default function ClipDetail({
     "w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 outline-none transition-colors focus:border-amber-500 focus-visible:ring-1 focus-visible:ring-amber-500";
 
   return (
-    <div className="space-y-3 text-sm">
+    <div className="text-sm xl:grid xl:grid-cols-[minmax(0,1fr)_330px] xl:items-start xl:gap-6">
+      <div className="space-y-3 rounded-xl border border-neutral-800/60 bg-neutral-950/60 p-4 xl:sticky xl:top-20">
       {/* device-frame canvas: the 9:16 boundary is always visible */}
-      <div className="mx-auto w-full max-w-[250px] rounded-[2rem] border-4 border-neutral-800 bg-neutral-800 shadow-xl shadow-black/40">
+      <div className="mx-auto w-full max-w-[340px] rounded-[2rem] border-4 border-neutral-800 bg-neutral-800 shadow-xl shadow-black/40">
         <div className="relative aspect-[9/16] overflow-hidden rounded-[1.72rem] bg-neutral-950">
           {layout === "blur" && (
             /* eslint-disable-next-line @next/next/no-img-element */
@@ -614,7 +615,7 @@ export default function ClipDetail({
       </div>
 
       {/* scrubber: playhead + word-snapping trim handles */}
-      <div className="mx-auto w-full max-w-[250px]">
+      <div className="mx-auto w-full max-w-[340px]">
         <div className="flex items-center gap-2">
           <button
             onClick={togglePlay}
@@ -656,6 +657,13 @@ export default function ClipDetail({
         </div>
       </div>
 
+      <p className="text-center text-[11px] leading-relaxed text-neutral-600">
+        <kbd>↑</kbd>/<kbd>↓</kbd> select · <kbd>Space</kbd> play · <kbd>A</kbd>{" "}
+        approve · <kbd>R</kbd> reject · drag the amber handles to trim
+      </p>
+      </div>
+
+      <div className="mt-4 space-y-3 xl:sticky xl:top-20 xl:mt-0">
       {/* tabs */}
       <div className="flex gap-1 rounded-lg bg-neutral-900 p-1">
         {TABS.map((t) => (
@@ -1029,10 +1037,7 @@ export default function ClipDetail({
         </div>
       )}
 
-      <p className="text-[11px] leading-relaxed text-neutral-600">
-        <kbd>↑</kbd>/<kbd>↓</kbd> select · <kbd>Space</kbd> play · <kbd>A</kbd>{" "}
-        approve · <kbd>R</kbd> reject · drag the amber handles to trim
-      </p>
+      </div>
     </div>
   );
 }

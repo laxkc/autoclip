@@ -4,8 +4,8 @@ import { Check, CircleCheck, Loader2, X } from "lucide-react";
 import { Clip, fmtTime } from "@/lib/api";
 import ScoreRing from "@/components/ScoreRing";
 
-// One clip in the triage queue: everything needed for a keep/kill decision
-// in one glance — details and editing live in the ClipDetail panel.
+// One clip in the editor's left strip (docs/12): thumbnail-first compact
+// item — keep/kill in one glance, editing lives in the workspace.
 export default function ClipRow({
   clip,
   selected,
@@ -26,48 +26,45 @@ export default function ClipRow({
     <div
       data-clip-row
       onClick={onSelect}
-      className={`flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 transition-colors ${
+      className={`group flex cursor-pointer items-center gap-2 rounded-lg border p-1.5 transition-colors ${
         selected
           ? "border-amber-500/70 bg-amber-500/5"
-          : "border-neutral-800 bg-neutral-900/40 hover:border-neutral-600"
+          : "border-transparent hover:border-neutral-700 hover:bg-neutral-900/60"
       } ${rejected ? "opacity-40" : ""}`}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={`/api/clips/${clip.id}/thumbnail`}
         alt=""
-        className="h-10 w-[71px] shrink-0 rounded object-cover bg-black"
+        loading="lazy"
+        className="h-12 w-9 shrink-0 rounded-md bg-black object-cover"
         onError={(e) => (e.currentTarget.style.visibility = "hidden")}
       />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm text-neutral-100">
+        <p className="line-clamp-2 text-[11px] leading-tight text-neutral-200">
           {clip.hook || clip.title_suggestion || "(no hook)"}
         </p>
-        <p className="text-xs text-neutral-500">
-          {fmtTime(clip.start_time)} · {Math.round(clip.end_time - clip.start_time)}s
-          {kept && !clip.render_path ? " · rendering…" : ""}
+        <p className="mt-0.5 flex items-center gap-1.5 text-[10px] text-neutral-500">
+          {fmtTime(clip.start_time)} ·{" "}
+          {Math.round(clip.end_time - clip.start_time)}s
+          {clip.render_path ? (
+            <CircleCheck size={11} className="text-emerald-400" />
+          ) : kept ? (
+            <Loader2 size={11} className="animate-spin text-amber-400" />
+          ) : null}
         </p>
       </div>
-      <ScoreRing score={clip.score} size={30} />
-      <span className="w-5 shrink-0 text-center">
-        {clip.render_path ? (
-          <CircleCheck size={16} className="inline text-emerald-400" />
-        ) : kept ? (
-          <Loader2 size={15} className="inline animate-spin text-amber-400" />
-        ) : rejected ? (
-          <X size={15} className="inline text-neutral-600" />
-        ) : null}
-      </span>
+      <ScoreRing score={clip.score} size={24} />
       {!rejected && (
         <span
-          className="flex shrink-0 gap-1"
+          className="flex shrink-0 flex-col gap-0.5 opacity-0 transition-opacity group-hover:opacity-100"
           onClick={(e) => e.stopPropagation()}
         >
           {!kept && (
             <button
               onClick={onApprove}
               title="Approve (A) — renders in background"
-              className="rounded-md bg-emerald-900/50 px-2 py-1 text-xs text-emerald-300 transition-colors hover:bg-emerald-700/60"
+              className="rounded p-0.5 text-emerald-400 transition-colors hover:bg-emerald-500/15"
             >
               <Check size={13} />
             </button>
@@ -75,7 +72,7 @@ export default function ClipRow({
           <button
             onClick={onReject}
             title="Reject (R)"
-            className="rounded-md bg-neutral-800 px-2 py-1 text-xs text-neutral-400 transition-colors hover:bg-red-900/50 hover:text-red-300"
+            className="rounded p-0.5 text-neutral-400 transition-colors hover:bg-red-500/15 hover:text-red-400"
           >
             <X size={13} />
           </button>
