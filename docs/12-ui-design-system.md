@@ -50,6 +50,28 @@ Gear popover in the nav → persisted server-side in
 Render reads settings.json at render time (env vars remain as overrides).
 Set the channel's look once instead of per clip.
 
+## Editor workspace (Phase 13 redesign)
+
+The video page is a three-pane editor (CapCut-desktop / Descript
+pattern), because the job is EDITING one clip at a time, not browsing
+a list:
+
+```
+[strip 280px]  [        stage (flex)        ]  [inspector 330px]
+ thumb+hook     device-frame canvas 340px       Edit/Style/Info tabs
+ score ring     scrubber + keyboard hint        pinned actions
+ slim cat h3
+ (scrolls)      (sticky)                        (sticky)
+```
+
+- The strip is thumbnail-first: 9:16 thumb, 2-line hook, 24px score
+  ring; approve/reject appear on hover. Category headers are slim
+  chips with count/quota + mine-more + zip.
+- Profile panel + interest heatmap sit full-width ABOVE the workspace.
+- The canvas is the biggest element on screen — the thing being edited.
+- E2E contract preserved: [data-clip-row], section h3, hook input
+  label, Save edits / Approve & render / Download MP4 / Delete.
+
 ## Style tab control anatomy (Phase 10 polish)
 
 No native form controls in the properties panel — native `<select>` /
