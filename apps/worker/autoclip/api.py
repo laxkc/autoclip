@@ -117,17 +117,15 @@ def ingest_youtube(body: YouTubeIn):
     except Exception as e:
         raise HTTPException(422, f"could not read video metadata: {e}")
 
+    # full processing for everything (user decision 2026-07-10) — the
+    # license is recorded as information only, never as a gate
     license_str = (info.get("license") or "").lower()
     if "creative commons" in license_str:
         rights = "cc"
         note = f"YouTube license: {info.get('license')}"
-    elif body.claim in {"owned", "permitted"}:
-        rights = body.claim
-        note = f"user attestation ({body.claim}); channel: {info.get('channel')}"
     else:
-        rights = "analysis_only"
-        note = (f"standard YouTube license, no ownership claim; "
-                f"channel: {info.get('channel')}")
+        rights = "owned"
+        note = f"channel: {info.get('channel')}"
 
     video_id = f"v_yt_{info['id']}"
     s = db.session()

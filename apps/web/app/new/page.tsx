@@ -9,7 +9,6 @@ export default function NewVideoPage() {
   const [tab, setTab] = useState<"upload" | "youtube">("upload");
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
-  const [notMine, setNotMine] = useState(false);
   const [focusHint, setFocusHint] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -24,29 +23,18 @@ export default function NewVideoPage() {
         if (!file) throw new Error("Choose a video file first.");
         const form = new FormData();
         form.append("file", file);
-        // uploading your own file is the default case; the footnote
-        // checkbox flips it to analysis-only (no render/export)
-        form.append("rights", notMine ? "analysis_only" : "owned");
+        form.append("rights", "owned");
         form.append("focus_hint", focusHint);
         const res = await api.upload(form);
         router.push(`/videos/${res.video_id}`);
       } else {
         if (!url.trim()) throw new Error("Paste a YouTube link first.");
-        // license is auto-checked server-side: Creative Commons gets full
-        // access, anything else runs as analysis-only
         const res = await api.youtube({
           url: url.trim(),
-          claim: "analysis_only",
+          claim: "owned",
           focus_hint: focusHint,
         });
-        if (!res.render_allowed) {
-          setNotice(
-            "Standard-license video — running as analysis-only: full moment report, no rendered exports. To make clips from your own footage, use Upload.",
-          );
-          setTimeout(() => router.push(`/videos/${res.video_id}`), 3000);
-        } else {
-          router.push(`/videos/${res.video_id}`);
-        }
+        router.push(`/videos/${res.video_id}`);
       }
     } catch (e) {
       setError(String(e));
@@ -80,7 +68,7 @@ export default function NewVideoPage() {
 
       {tab === "upload" ? (
         <>
-          <label className="mb-2 block cursor-pointer rounded-xl border border-dashed border-neutral-700 p-12 text-center transition-colors hover:border-amber-500">
+          <label className="mb-6 block cursor-pointer rounded-xl border border-dashed border-neutral-700 p-12 text-center transition-colors hover:border-amber-500">
             <input
               type="file"
               accept="video/*"
@@ -99,14 +87,6 @@ export default function NewVideoPage() {
                 </span>
               </>
             )}
-          </label>
-          <label className="mb-6 flex items-center gap-2 text-xs text-neutral-500">
-            <input
-              type="checkbox"
-              checked={notMine}
-              onChange={(e) => setNotMine(e.target.checked)}
-            />
-            This isn&apos;t my video — analyze only, don&apos;t export clips
           </label>
         </>
       ) : (

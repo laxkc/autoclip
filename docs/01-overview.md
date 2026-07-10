@@ -25,7 +25,16 @@ Render on approve → 9:16 MP4, word-timed subtitles, hook overlay
 Feedback recorded (approved/rejected/edited) → future scoring tuning
 ```
 
-## Rights policy (non-negotiable)
+## Rights policy
+
+> **Revised 2026-07-10 (user decision):** the enforcement gate was removed —
+> every video processes with full rendering and export, and the YouTube
+> license is recorded as information only. Responsibility for rights on
+> exported content sits with the user. The `rights_status` field and the
+> render-stage check remain in the code but nothing sets `analysis_only`
+> anymore. Watermark *removal* stays out of scope permanently.
+
+## Original rights policy (historical)
 
 Supported sources: user's own videos, videos with explicit permission,
 Creative Commons, public domain / stock, user's own content library.
