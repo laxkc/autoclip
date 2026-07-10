@@ -118,7 +118,10 @@ export default function ClipDetail({
     ? lines.find((l) => now >= l[0].start - 0.15 && now <= l[l.length - 1].end + 0.15)
     : lines[0]; // before playback: show the first caption as a hint
 
-  const showHookCard = clip.hook && now < start + 2.5;
+  // headline layout shows the hook as a persistent panel — the regular
+  // 2.5s hook card would double-draw the same text on top of it
+  const showHookCard =
+    clip.hook && now < start + 2.5 && layout !== "headline";
 
   const togglePlay = () => {
     const v = videoRef.current;
@@ -237,7 +240,9 @@ export default function ClipDetail({
               ? "h-full w-full object-cover"
               : layout === "headline"
                 ? "relative top-[30%] h-auto w-full object-contain"
-                : "relative top-1/2 h-auto w-full -translate-y-1/2 object-contain"
+                : layout === "stack"
+                  ? "h-1/2 w-full object-cover object-left"
+                  : "relative top-1/2 h-auto w-full -translate-y-1/2 object-contain"
           }
           onLoadedMetadata={(e) => {
             e.currentTarget.currentTime = start;
@@ -245,12 +250,15 @@ export default function ClipDetail({
           onClick={togglePlay}
         />
         {layout === "stack" && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col">
-            <div className="flex-1 border-b border-amber-400/60" />
-            <div className="flex-1" />
-            <span className="absolute left-2 top-1/2 -translate-y-1/2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-amber-300">
-              2-speaker stack — exact crops at render
-            </span>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-1/2 overflow-hidden border-t-2 border-neutral-950">
+            {/* bottom panel simulation: the second speaker's side of the
+                frame; the top half (live video) plays the first speaker */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={`/api/clips/${clip.id}/thumbnail`}
+              alt=""
+              className="h-full w-full object-cover object-right"
+            />
           </div>
         )}
         {/* live overlays mirroring the burned-in render: hook card on top,
