@@ -123,7 +123,16 @@ rendered compilations/series as weekly anchors, unrendered clips flagged
 with what to render first; buttons on the Content Lines page. Phase 7
 complete — the Content Production Brain (docs/09) is fully shipped.
 
-## Phase 12 — Templates + Style redesign + SAM3 pack v2  ◀ CURRENT
+## Phase 13 — Per-dimension preset system  ◀ CURRENT (design: docs/15)
+
+13a captions/colors preset files + clip fields + render resolution +
+per-section preset rows in the Style tab (global template gallery
+removed). 13b Revideo overlay engine (ASS fallback). 13c SAM3 track
+data as engine props. **Accept when:** every caption preset renders
+frame-verifiably distinct, color presets grade the footage, UI rows
+round-trip, E2E green.
+
+## Phase 12 — Templates + Style redesign + SAM3 pack v2 (superseded by 13)
 
 12a Templates: one named look = layout+captions+music+effects bundle.
 Built-ins (hormozi/podcast/cinematic/spotlight-doc/chaos/clean) seeded to
