@@ -110,6 +110,15 @@ beats. Fix found by testing: nomination merge used min-size overlap and
 swallowed every beat inside a large signal window — now requires mutual
 coverage (max). E2E 15/15.
 
+**7c ✅ ACCEPTED 2026-07-10:** production board — per-line quota badges
+(n/quota ⚠), "mine more" (mine_more job: targeted mine_line prompt with
+exclusion windows → score chunk → up to 3 new clips; wild-facts line grew
+4→7 on the documentary), beat reordering on plan cards (PATCH /plans/{id},
+resets to proposed for re-render), Exports page → Content Lines (GET /lines:
+all non-rejected clips across videos grouped by label; unrendered clips link
+back to review). Nomination-vs-existing overlap tolerance 30%. E2E 15/15.
+Remaining: 7d posting plan export.
+
 ## Phase 6 — Dynamic categories  ✅ DONE 2026-07-09 (design: docs/08)
 
 Two-pass reasoning: profile the video (kind, audience, invented categories,

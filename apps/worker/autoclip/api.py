@@ -416,6 +416,67 @@ def list_plans(video_id: str):
         s.close()
 
 
+@app.post("/videos/{video_id}/lines/{slug}/mine")
+def mine_line_endpoint(video_id: str, slug: str):
+    """Dig deeper into one content line (docs/09 7c) — queues a mine_more job."""
+    s = db.session()
+    try:
+        _video_or_404(s, video_id)
+        lib = VideoLibrary(video_id)
+        if not lib.video_profile.exists():
+            raise HTTPException(409, "video has no profile yet")
+        job = db.Job(video_id=video_id, kind="mine_more",
+                     params={"category": slug})
+        s.add(job)
+        s.commit()
+        return {"job_id": job.id}
+    finally:
+        s.close()
+
+
+class PlanPatch(BaseModel):
+    segments: list[dict]
+
+
+@app.patch("/plans/{plan_id}")
+def patch_plan(plan_id: int, body: PlanPatch):
+    """Reorder/edit plan beats before rendering (docs/09 7c)."""
+    import json as _json
+    s = db.session()
+    try:
+        plan = s.get(db.ContentPlan, plan_id)
+        if not plan:
+            raise HTTPException(404, "plan not found")
+        old = {sg["clip_id"] for sg in _json.loads(plan.segments or "[]")}
+        new = {sg.get("clip_id") for sg in body.segments}
+        if new != old:
+            raise HTTPException(422, "segments must be a reordering of the "
+                                     "plan's existing beats")
+        plan.segments = _json.dumps(body.segments)
+        plan.status = "proposed"  # re-render to apply the new order
+        s.commit()
+        return db.plan_to_dict(plan)
+    finally:
+        s.close()
+
+
+@app.get("/lines")
+def content_lines():
+    """Cross-video content lines (docs/09 7c): every non-rejected clip from
+    every video, grouped client-side by label — pillars fed by many sources."""
+    s = db.session()
+    try:
+        rows = s.execute(
+            select(db.Clip, db.Video.title)
+            .join(db.Video, db.Clip.video_id == db.Video.id)
+            .where(db.Clip.status != "rejected")
+            .order_by(db.Clip.score.desc())).all()
+        return [{**db.clip_to_dict(c), "video_title": title}
+                for c, title in rows]
+    finally:
+        s.close()
+
+
 @app.post("/plans/{plan_id}/render")
 def render_plan_endpoint(plan_id: int):
     s = db.session()

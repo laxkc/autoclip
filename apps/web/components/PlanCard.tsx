@@ -20,6 +20,19 @@ export default function PlanCard({
   const toast = useToast();
   const c = cat(plan.category_slug, plan.category_label);
 
+  const move = async (i: number, dir: number) => {
+    const j2 = i + dir;
+    if (j2 < 0 || j2 >= plan.segments.length) return;
+    const segs = [...plan.segments];
+    [segs[i], segs[j2]] = [segs[j2], segs[i]];
+    try {
+      await api.patchPlan(plan.id, segs);
+      onChanged();
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  };
+
   const render = async () => {
     setBusy(true);
     try {
@@ -63,7 +76,25 @@ export default function PlanCard({
       )}
       <ol className="mt-2 space-y-0.5 text-xs text-neutral-400">
         {plan.segments.map((s, i) => (
-          <li key={i}>
+          <li key={i} className="flex items-center gap-1.5">
+            <span className="flex gap-0.5">
+              <button
+                onClick={() => move(i, -1)}
+                disabled={busy || i === 0}
+                title="Move beat up"
+                className="rounded px-1 text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200 disabled:opacity-30"
+              >
+                ↑
+              </button>
+              <button
+                onClick={() => move(i, 1)}
+                disabled={busy || i === plan.segments.length - 1}
+                title="Move beat down"
+                className="rounded px-1 text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200 disabled:opacity-30"
+              >
+                ↓
+              </button>
+            </span>
             {i + 1}. {Math.round(s.end - s.start)}s — {s.beat_note || "beat"}
           </li>
         ))}

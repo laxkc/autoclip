@@ -68,6 +68,50 @@ function ProfilePanel({ profile }: { profile: VideoProfile }) {
   );
 }
 
+function MineButton({
+  videoId,
+  slug,
+  onDone,
+}: {
+  videoId: string;
+  slug: string;
+  onDone: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const mine = async () => {
+    setBusy(true);
+    setNote("");
+    try {
+      const { job_id } = await api.mineLine(videoId, slug);
+      for (;;) {
+        const job = await api.job(job_id);
+        if (job.status === "done") break;
+        if (job.status === "failed") throw new Error(job.error);
+        await new Promise((r) => setTimeout(r, 2500));
+      }
+      onDone();
+    } catch (e) {
+      setNote(String(e).slice(0, 120));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="flex items-center gap-2">
+      <button
+        onClick={mine}
+        disabled={busy}
+        title="Ask the AI to dig deeper into this line"
+        className="rounded-md border border-neutral-700 px-2.5 py-0.5 text-xs text-neutral-300 transition-colors hover:border-amber-500 hover:text-amber-300 disabled:opacity-50"
+      >
+        {busy ? "mining…" : "⛏ mine more"}
+      </button>
+      {note && <span className="text-xs text-red-400">{note}</span>}
+    </span>
+  );
+}
+
 const STAGES = [
   "download",
   "ingest",
@@ -251,9 +295,27 @@ export default function VideoPage({
                     >
                       {cat(type, group[0]?.category_label).label}
                     </span>
-                    <span className="text-neutral-500">
-                      {group.length} clip{group.length === 1 ? "" : "s"}
-                    </span>
+                    {(() => {
+                      const quota =
+                        profile?.categories.find((c) => c.slug === type)
+                          ?.quota ?? 0;
+                      const under = quota > 0 && group.length < quota;
+                      return (
+                        <span
+                          className={
+                            under ? "text-amber-400" : "text-neutral-500"
+                          }
+                        >
+                          {group.length}
+                          {quota ? `/${quota}` : ""} clip
+                          {group.length === 1 && !quota ? "" : "s"}
+                          {under ? " ⚠" : ""}
+                        </span>
+                      );
+                    })()}
+                    {profile && transcript?.segments.length ? (
+                      <MineButton videoId={id} slug={type} onDone={refresh} />
+                    ) : null}
                   </h3>
                   {plans
                     .filter((p) => p.category_slug === type)

@@ -66,6 +66,7 @@ export type VideoProfile = {
     label: string;
     description: string;
     engagement: string;
+    quota?: number;
   }[];
   signal_emphasis: Record<string, number>;
 };
@@ -127,6 +128,17 @@ export const api = {
     fetch(`/api/plans/${planId}/render`, { method: "POST" }).then((r) =>
       j<{ job_id: number }>(r),
     ),
+  patchPlan: (planId: number, segments: ContentPlan["segments"]) =>
+    fetch(`/api/plans/${planId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ segments }),
+    }).then((r) => j<ContentPlan>(r)),
+  mineLine: (videoId: string, slug: string) =>
+    fetch(`/api/videos/${videoId}/lines/${slug}/mine`, {
+      method: "POST",
+    }).then((r) => j<{ job_id: number }>(r)),
+  lines: () => fetch("/api/lines").then((r) => j<ExportClip[]>(r)),
   deleteVideo: (videoId: string) =>
     fetch(`/api/videos/${videoId}`, { method: "DELETE" }).then((r) =>
       j<{ deleted: string }>(r),

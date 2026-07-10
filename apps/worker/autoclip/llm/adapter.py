@@ -190,6 +190,46 @@ Reply with ONLY the hook text — no quotes, no explanation."""
     return hook
 
 
+def mine_line(meta: VideoMeta, transcript_text: str, profile: VideoProfile,
+              category_slug: str,
+              exclude: list[tuple[float, float]]) -> list["MinedMoment"]:
+    """Targeted re-mining of one line (docs/09 7c). Not cached — each click
+    digs again. Nominations overlapping excluded windows are dropped."""
+    from ..schemas import MinedMoment
+    from .prompts import build_mine_line_prompt
+
+    if not transcript_text.strip():
+        return []
+    prompt = build_mine_line_prompt(meta, transcript_text, profile,
+                                    category_slug, exclude)
+    for attempt in range(config.CLAUDE_MAX_RETRIES + 1):
+        try:
+            reply = claude_code.ask(prompt)
+            raw = claude_code.extract_json_array(reply)
+            moments = []
+            for item in raw:
+                try:
+                    m = MinedMoment.model_validate(item)
+                except ValidationError:
+                    continue
+                m.category = category_slug
+                if not (0 <= m.start < m.end <= meta.duration + 5):
+                    continue
+                # drop only when substantially overlapping an existing clip
+                # (adjacent or grazing windows are legitimate new moments)
+                if any(min(e, m.end) - max(s, m.start)
+                       > 0.3 * (m.end - m.start) for s, e in exclude):
+                    continue
+                moments.append(m)
+            return moments
+        except claude_code.ClaudeCodeError as e:
+            log.warning("mine_line attempt %d failed: %s", attempt + 1, e)
+            if attempt < config.CLAUDE_MAX_RETRIES:
+                import time
+                time.sleep(config.CLAUDE_RETRY_BACKOFF_SEC)
+    return []
+
+
 def plan_content(profile: VideoProfile,
                  clips_by_line: dict[str, list[dict]]) -> list["PlanProposal"]:
     """Phase 7b (docs/09): one call proposing a compilation or series per

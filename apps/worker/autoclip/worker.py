@@ -16,6 +16,7 @@ from pathlib import Path
 from . import config, db
 from .library import VideoLibrary
 from .llm import adapter
+from .schemas import Candidate as CandidateModel, VideoProfile
 from .pipeline import apply_trim, run_analysis, select_clips
 from .schemas import Candidate, ClipVerdict, Signals, Transcript, VideoMeta
 from .stages import render
@@ -173,6 +174,80 @@ def _run_render_plan_job(s, job: db.Job) -> None:
     s.commit()
 
 
+def _run_mine_more_job(s, job: db.Job) -> None:
+    """Phase 7c (docs/09): dig deeper into ONE under-filled content line —
+    targeted nomination -> score -> insert up to 3 new clips."""
+    from .pipeline import _full_transcript_text
+    from .stages.candidates import (_clamp_window, _excerpt, _loop_score,
+                                    _signal_summary)
+
+    video = s.get(db.Video, job.video_id)
+    category = job.params["category"]
+    lib = VideoLibrary(video.id)
+    meta = VideoMeta.model_validate(lib.read_json(lib.meta))
+    transcript = Transcript.model_validate(lib.read_json(lib.transcript))
+    profile = VideoProfile.model_validate(lib.read_json(lib.video_profile))
+    signals = Signals.model_validate(lib.read_json(lib.signals))
+
+    existing = s.query(db.Clip).filter(db.Clip.video_id == video.id).all()
+    exclude = [(c.start_time, c.end_time) for c in existing]
+
+    job.stage = "mining"
+    job.progress_pct = 20
+    s.commit()
+    noms = adapter.mine_line(meta, _full_transcript_text(transcript),
+                             profile, category, exclude)
+    if not noms:
+        raise RuntimeError(
+            "no additional moments found for this line — the video may be "
+            "mined out")
+
+    cands = []
+    for i, m in enumerate(noms):
+        start, end = _clamp_window(m.start, m.end, meta.duration)
+        cands.append(CandidateModel(
+            id=i + 1, start=round(start, 2), end=round(end, 2), interest=0.5,
+            transcript_excerpt=_excerpt(transcript, start, end),
+            signal_summary=(_signal_summary(signals, start, end)
+                            + f", loop potential {_loop_score(lib, start, end):.2f}"),
+            scene_aligned=False, suggested_category=category,
+        ))
+
+    job.stage = "scoring"
+    job.progress_pct = 60
+    s.commit()
+    verdicts = adapter._score_chunk(meta, cands, "auto", profile)
+    labels = {c.slug: c.label for c in profile.categories}
+    by_id = {c.id: c for c in cands}
+
+    def overlaps_existing(start: float, end: float) -> bool:
+        return any(start < e and end > s0 for s0, e in exclude)
+
+    added = 0
+    for v in sorted(verdicts, key=lambda x: -x.score):
+        if v.score < config.AUTO_MIN_SCORE or added >= 3:
+            continue
+        c = by_id[v.id]
+        start, end = apply_trim(c, v, meta.duration)
+        if overlaps_existing(start, end):
+            continue
+        s.add(db.Clip(
+            video_id=video.id, candidate_id=c.id,
+            start_time=round(start, 2), end_time=round(end, 2),
+            clip_type=v.clip_type,
+            category_label=v.clip_label or labels.get(v.clip_type, ""),
+            score=v.score,
+            score_breakdown=v.breakdown.model_dump_json() if v.breakdown else "{}",
+            hook=v.hook, caption=v.caption,
+            title_suggestion=v.title_suggestion, reason=v.reason,
+        ))
+        exclude.append((start, end))
+        added += 1
+    s.commit()
+    if not added:
+        raise RuntimeError("new moments scored below the quality bar")
+
+
 def _run_render_job(s, job: db.Job) -> None:
     clip = s.get(db.Clip, job.params["clip_id"])
     video = s.get(db.Video, clip.video_id)
@@ -211,7 +286,8 @@ def _run_render_job(s, job: db.Job) -> None:
 
 
 HANDLERS = {"process": _run_process_job, "render": _run_render_job,
-            "render_plan": _run_render_plan_job}
+            "render_plan": _run_render_plan_job,
+            "mine_more": _run_mine_more_job}
 
 
 def _recover_orphans() -> None:

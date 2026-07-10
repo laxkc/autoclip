@@ -176,6 +176,36 @@ Respond with ONLY a JSON array (no prose, no markdown fence), each element:
 {json.dumps(MINING_EXAMPLE[0], indent=2)}"""
 
 
+def build_mine_line_prompt(meta: VideoMeta, transcript_text: str,
+                           profile: VideoProfile, category_slug: str,
+                           exclude: list[tuple[float, float]]) -> str:
+    """Targeted re-mining for ONE under-filled line (docs/09 7c)."""
+    cat = next((c for c in profile.categories if c.slug == category_slug), None)
+    desc = f"{cat.label}: {cat.description}" if cat else category_slug
+    excl = "\n".join(f"- {s:.0f}s to {e:.0f}s" for s, e in exclude) or "(none)"
+    return f"""You are a clip miner digging DEEPER into one content line of this video. Earlier passes already took the obvious moments — find the ones they missed.
+
+VIDEO: {meta.title} ({meta.duration:.0f}s, {profile.video_kind})
+
+TARGET LINE
+{category_slug} — {desc}
+
+ALREADY-USED WINDOWS (do NOT nominate anything overlapping these)
+{excl}
+
+FULL TRANSCRIPT (timestamped [m:ss])
+{transcript_text}
+
+RULES
+- Nominate up to 5 windows, 15-60s, self-contained, anchored to the times.
+- Second-tier moments are fine — the editor decides; do not invent moments
+  that are not in the transcript.
+
+OUTPUT
+Respond with ONLY a JSON array (no prose, no markdown fence), each element:
+{json.dumps(MINING_EXAMPLE[0], indent=2)}"""
+
+
 PLAN_EXAMPLE = {
     "category": "danger-and-peril",
     "kind": "compilation",

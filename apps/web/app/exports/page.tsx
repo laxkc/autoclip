@@ -12,7 +12,7 @@ export default function ExportsPage() {
 
   useEffect(() => {
     api
-      .exports()
+      .lines()
       .then(setClips)
       .catch((e) => setError(String(e)));
   }, []);
@@ -49,26 +49,26 @@ export default function ExportsPage() {
     <div>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Exports</h1>
+          <h1 className="text-2xl font-semibold">Content Lines</h1>
           <p className="mt-1 text-sm text-neutral-500">
-            Every rendered clip, organized by category — each category is its
-            own content line.
+            Clips from every video accumulate into shared content lines —
+            each line is a repeatable posting format.
           </p>
         </div>
-        {shown.length > 0 && (
+        {shown.some((c) => c.render_path) && (
           <a
             href={`/api/exports/zip${filter === "all" ? "" : `?label=${encodeURIComponent(filter)}`}`}
             className="rounded-md bg-amber-500 px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-amber-400"
           >
-            ⬇ Download {filter === "all" ? "all" : filter} (
-            {shown.length})
+            ⬇ Download rendered {filter === "all" ? "" : filter} (
+            {shown.filter((c) => c.render_path).length})
           </a>
         )}
       </div>
 
       {clips.length === 0 ? (
         <div className="rounded-xl border border-dashed border-neutral-700 p-16 text-center text-neutral-400">
-          Nothing exported yet — approve clips on a video page and they&apos;ll
+          No clips yet — process a video and its content lines will
           collect here.
         </div>
       ) : (
@@ -135,12 +135,21 @@ export default function ExportsPage() {
                     </Link>{" "}
                     · {fmtTime(c.start_time)} · ★ {c.score.toFixed(1)}
                   </p>
-                  <a
-                    href={`/api/clips/${c.id}/file`}
-                    className="inline-block rounded-md bg-neutral-800 px-3 py-1.5 text-sm transition-colors hover:bg-neutral-700"
-                  >
-                    ⬇ Download MP4
-                  </a>
+                  {c.render_path ? (
+                    <a
+                      href={`/api/clips/${c.id}/file`}
+                      className="inline-block rounded-md bg-neutral-800 px-3 py-1.5 text-sm transition-colors hover:bg-neutral-700"
+                    >
+                      ⬇ Download MP4
+                    </a>
+                  ) : (
+                    <Link
+                      href={`/videos/${c.video_id}`}
+                      className="inline-block rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-400 transition-colors hover:border-neutral-500"
+                    >
+                      Review & render →
+                    </Link>
+                  )}
                 </div>
               </div>
             ))}
