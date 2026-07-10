@@ -111,6 +111,26 @@ COLORS: dict[str, dict] = {
                     "sh_cool": 0.1, "vignette": True},
 }
 
+# voice-polish chains (docs/15): applied to the speech track before the
+# music duck; every chain ends in broadcast loudness
+AUDIO: dict[str, dict] = {
+    "clean": {"label": "Clean", "chain": "afftdn=nr=12"},
+    "podcast_pro": {"label": "Podcast Pro",
+                    "chain": "highpass=f=90,afftdn=nr=12,"
+                             "acompressor=threshold=-18dB:ratio=3:attack=15:release=180,"
+                             "equalizer=f=3200:t=q:w=1.4:g=2.5"},
+    "deep": {"label": "Deep Voice",
+             "chain": "afftdn=nr=10,equalizer=f=110:t=q:w=1.2:g=4,"
+                      "acompressor=threshold=-16dB:ratio=3"},
+    "bright": {"label": "Crisp",
+               "chain": "afftdn=nr=12,equalizer=f=7800:t=q:w=1.5:g=3,"
+                        "deesser"},
+    "radio": {"label": "Radio",
+              "chain": "highpass=f=280,lowpass=f=3600,"
+                       "acompressor=threshold=-20dB:ratio=6:attack=5:release=120"},
+    "raw": {"label": "Raw", "chain": "anull"},
+}
+
 PRESETS_DIR = config.AUTOCLIP_HOME / "presets"
 
 
@@ -139,6 +159,10 @@ def colors() -> dict[str, dict]:
 
 def motions() -> dict[str, dict]:
     return _load("motions", MOTIONS)
+
+
+def audio() -> dict[str, dict]:
+    return _load("audio", AUDIO)
 
 
 def for_line(slug: str, label: str) -> dict:

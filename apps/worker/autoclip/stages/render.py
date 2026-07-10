@@ -439,11 +439,27 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
     has_audio = _has_audio_stream(ffprobe_bin, str(lib.source))
     music = _pick_music(effects.get("music"), seed=out.name)
 
-    # audio graph (docs/13): denoise + loudnorm on speech; music bed
+    # audio graph (docs/13+15): voice-polish preset chain on the speech
+    # track, optional edge-tts dub REPLACING the speech, music bed
     # ducked under speech via sidechaincompress
-    if has_audio and music:
+    ap = presets_mod.audio().get(effects.get("audio") or "clean")
+    sp_chain = f"{(ap or {}).get('chain', 'afftdn=nr=12')},{config.LOUDNORM}"
+
+    dub_path = None
+    if effects.get("dub_lang"):
+        from .. import dub as dub_mod
+        dub_path = dub_mod.build_dub(
+            lib, transcript, start, end, effects["dub_lang"],
+            out.parent / f".{out.stem}_dub.wav")
+        if dub_path:
+            log.info("voice dub active: %s", effects["dub_lang"])
+    # the speech source: the dub (input added in cmd()) or [0:a]
+    sp_src = "[DUBIN]" if dub_path else "[0:a]"
+    speech_avail = has_audio or bool(dub_path)
+
+    if speech_avail and music:
         agraph = (
-            f";[0:a]afftdn=nr=12,{config.LOUDNORM},"
+            f";{sp_src}{sp_chain},"
             f"asplit=2[sp][spkey]"
             f";[1:a]volume={config.MUSIC_VOLUME}[mu]"
             f";[mu][spkey]sidechaincompress=threshold=0.02:ratio=12"
@@ -451,8 +467,8 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
             f";[sp][md]amix=inputs=2:duration=first:dropout_transition=3,"
             f"alimiter=limit=0.95[aout]"
         )
-    elif has_audio:
-        agraph = f";[0:a]afftdn=nr=12,{config.LOUDNORM}[aout]"
+    elif speech_avail:
+        agraph = f";{sp_src}{sp_chain}[aout]"
     elif music:
         agraph = (f";[1:a]volume={config.MUSIC_VOLUME},"
                   f"atrim=duration={duration:.3f},{config.LOUDNORM}[aout]")
@@ -530,7 +546,14 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
                        "-i", f"{mask_dir}/%04d.png"]
         if cap_overlay:
             inputs += ["-i", str(cap_overlay)]
-        full = (graph if graph.endswith("[v]") else graph + "[v]") + agraph
+        if dub_path:
+            inputs += ["-i", str(dub_path)]
+        ag = agraph
+        if dub_path:
+            di = (1 + (1 if music else 0) + (1 if mask_dir else 0)
+                  + (1 if cap_overlay else 0))
+            ag = ag.replace("[DUBIN]", f"[{di}:a]")
+        full = (graph if graph.endswith("[v]") else graph + "[v]") + ag
         if cap_overlay:
             ci = 1 + (1 if music else 0) + (1 if mask_dir else 0)
             full = full.replace(
@@ -558,6 +581,8 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
             shutil.rmtree(mask_dir, ignore_errors=True)
         if cap_overlay:
             cap_overlay.unlink(missing_ok=True)
+        if dub_path:
+            dub_path.unlink(missing_ok=True)
     return layout
 
 

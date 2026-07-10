@@ -18,7 +18,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { api, assColor, CaptionPreset, Clip, ColorPreset, fmtTime, MotionPreset, Transcript } from "@/lib/api";
+import { api, assColor, AudioPreset, CaptionPreset, Clip, ColorPreset, fmtTime, MotionPreset, Transcript } from "@/lib/api";
 import { cat } from "@/lib/categories";
 import ScoreRing from "@/components/ScoreRing";
 import { useToast } from "@/components/Toast";
@@ -130,6 +130,7 @@ export default function ClipDetail({
   const [capPresets, setCapPresets] = useState<Record<string, CaptionPreset>>({});
   const [colorPresets, setColorPresets] = useState<Record<string, ColorPreset>>({});
   const [motionPresets, setMotionPresets] = useState<Record<string, MotionPreset>>({});
+  const [audioPresets, setAudioPresets] = useState<Record<string, AudioPreset>>({});
   const [capPreset, setCapPreset] = useState(clip.caption_preset || "");
   const [colorPreset, setColorPreset] = useState(clip.color_preset || "");
 
@@ -138,6 +139,7 @@ export default function ClipDetail({
       setCapPresets(d.captions);
       setColorPresets(d.colors);
       setMotionPresets(d.motions ?? {});
+      setAudioPresets(d.audio ?? {});
     }).catch(() => {});
   }, []);
   useEffect(() => {
@@ -898,6 +900,50 @@ export default function ClipDetail({
               <p className="mt-1 text-[10px] leading-relaxed text-neutral-600">
                 Ducks automatically under speech · uses your files in
                 ~/AutoClip/music/{effects.music}/
+              </p>
+            )}
+            <p className="mt-2.5 text-[10px] font-medium uppercase tracking-wide text-neutral-600">
+              Voice polish
+            </p>
+            <div className="mt-1 grid grid-cols-3 gap-1">
+              {Object.entries(audioPresets).map(([name, a]) => (
+                <button
+                  key={name}
+                  onClick={() => saveEffects({ audio: name })}
+                  className={pill(
+                    (effects.audio || "clean") === name,
+                  )}
+                >
+                  {a.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2.5 text-[10px] font-medium uppercase tracking-wide text-neutral-600">
+              Voice dub · AI re-voices the clip
+            </p>
+            <div className="mt-1 grid grid-cols-4 gap-1">
+              <button
+                onClick={() => saveEffects({ dub_lang: null })}
+                className={pill(!effects.dub_lang)}
+              >
+                original
+              </button>
+              {LANGS.map(([code, name]) => (
+                <button
+                  key={code}
+                  onClick={() => saveEffects({ dub_lang: code })}
+                  title={`Neural ${name} voice replaces the speech (needs internet at render time)`}
+                  className={`uppercase ${pill(effects.dub_lang === code)}`}
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
+            {effects.dub_lang && (
+              <p className="mt-1 text-[10px] leading-relaxed text-neutral-600">
+                Replaces the voice with a neural {effects.dub_lang.toUpperCase()}{" "}
+                speaker, timed to the transcript. Pair it with the same
+                caption language.
               </p>
             )}
           </div>

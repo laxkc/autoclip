@@ -56,6 +56,8 @@ export type Clip = {
     trails?: boolean;
     subject_follow?: boolean;
     motion?: string | null;
+    audio?: string | null;
+    dub_lang?: string | null;
   };
   score: number;
   score_breakdown: Record<string, number>;
@@ -175,6 +177,8 @@ export type ColorPreset = {
   grain?: number;
 };
 
+export type AudioPreset = { label: string; chain?: string };
+
 export type MotionPreset = {
   label: string;
   base_zoom?: number;
@@ -191,6 +195,7 @@ export const api = {
           captions: Record<string, CaptionPreset>;
           colors: Record<string, ColorPreset>;
           motions: Record<string, MotionPreset>;
+          audio: Record<string, AudioPreset>;
         }>,
     ),
   videos: () => fetch("/api/videos").then((r) => j<Video[]>(r)),

@@ -13,7 +13,13 @@ own preset gallery**:
 | Motion | 6 named motion presets (research: punch-ins at audio
 peaks, handheld shake, slow push, beat pulse — speed ramping
 deliberately excluded, it desyncs speech) | `effects.motion` |
-| Audio | music moods | `effects.music` |
+| Audio | music moods + 6 voice-polish chains (Clean/Podcast Pro/
+Deep/Crisp/Radio/Raw — highpass/denoise/compress/EQ/de-ess before the
+music duck) + voice DUB (`effects.dub_lang`: Claude translates the
+transcript segments, edge-tts neural voices re-speak them, each line
+tempo-fitted into its transcript window and mixed at the right
+offsets; REPLACES the original speech; None on any failure → original
+audio). Needs internet at render time. | `effects.music/audio/dub_lang` |
 | SAM3 | spotlight, bg-blur, (trails gated) | `effects` |
 
 ## Files
