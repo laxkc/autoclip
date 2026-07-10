@@ -411,6 +411,7 @@ export default function VideoPage({
                 renderAllowed={renderAllowed}
                 onChanged={refresh}
                 wordTimes={wordTimes}
+                transcript={transcript}
               />
             ) : (
               <p className="text-sm text-neutral-500">

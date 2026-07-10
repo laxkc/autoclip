@@ -1,9 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { api, Clip, fmtTime } from "@/lib/api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, Clip, fmtTime, Transcript } from "@/lib/api";
 import { cat } from "@/lib/categories";
 import { useToast } from "@/components/Toast";
+
+type Word = { word: string; start: number; end: number };
+
+// mirrors subtitles.py: 3 words per caption line, karaoke highlight
+function captionLines(words: Word[]): Word[][] {
+  const lines: Word[][] = [];
+  for (let i = 0; i < words.length; i += 3) lines.push(words.slice(i, i + 3));
+  return lines;
+}
 
 // The selected clip's workbench: a VERTICAL preview (the 9:16 frame that
 // actually ships, center-crop approximation) plus the editing controls that
@@ -13,14 +22,17 @@ export default function ClipDetail({
   renderAllowed,
   onChanged,
   wordTimes = [],
+  transcript = null,
 }: {
   clip: Clip;
   renderAllowed: boolean;
   onChanged: () => void;
   wordTimes?: number[];
+  transcript?: Transcript | null;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
+  const [now, setNow] = useState(0); // preview playhead, drives captions
   const [hook, setHook] = useState(clip.hook);
   const [caption, setCaption] = useState(clip.caption);
   const [start, setStart] = useState(clip.start_time);
@@ -37,6 +49,7 @@ export default function ClipDetail({
     setEnd(clip.end_time);
     setConfirmDelete(false);
     setPlaying(false);
+    setNow(clip.start_time);
     const v = videoRef.current;
     if (v) {
       v.pause();
@@ -79,6 +92,22 @@ export default function ClipDetail({
     return best;
   };
 
+  // words inside the clip window, grouped like the burned-in subtitles
+  const lines = useMemo(() => {
+    if (!transcript) return [];
+    const words: Word[] = [];
+    for (const seg of transcript.segments)
+      for (const w of seg.words)
+        if (w.start >= start - 0.2 && w.end <= end + 0.2) words.push(w);
+    return captionLines(words);
+  }, [transcript, start, end]);
+
+  const activeLine = playing || now > start
+    ? lines.find((l) => now >= l[0].start - 0.15 && now <= l[l.length - 1].end + 0.15)
+    : lines[0]; // before playback: show the first caption as a hint
+
+  const showHookCard = clip.hook && now < start + 2.5;
+
   const togglePlay = () => {
     const v = videoRef.current;
     if (!v) return;
@@ -90,14 +119,18 @@ export default function ClipDetail({
     if (v.currentTime < start || v.currentTime >= end) v.currentTime = start;
     v.play();
     setPlaying(true);
-    const onTime = () => {
+    // rAF keeps the karaoke word-highlight smooth (timeupdate is ~4Hz)
+    const tick = () => {
+      setNow(v.currentTime);
       if (v.currentTime >= end) {
         v.pause();
         setPlaying(false);
-        v.removeEventListener("timeupdate", onTime);
+        return;
       }
+      if (!v.paused) requestAnimationFrame(tick);
+      else setPlaying(false);
     };
-    v.addEventListener("timeupdate", onTime);
+    requestAnimationFrame(tick);
   };
 
   const act = async (fn: () => Promise<unknown>, label: string, ok?: string) => {
@@ -180,11 +213,40 @@ export default function ClipDetail({
           }}
           onClick={togglePlay}
         />
+        {/* live overlays mirroring the burned-in render: hook card on top,
+            karaoke captions at the bottom */}
+        {showHookCard && (
+          <div className="pointer-events-none absolute left-3 right-3 top-[10%] text-center">
+            <span className="box-decoration-clone bg-black px-2 py-0.5 text-[15px] font-extrabold uppercase leading-snug text-white">
+              {clip.hook}
+            </span>
+          </div>
+        )}
+        {activeLine && (
+          <div
+            className="pointer-events-none absolute bottom-[18%] left-2 right-2 text-center text-[17px] font-extrabold leading-tight"
+            style={{
+              textShadow:
+                "-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 3px 4px #000",
+            }}
+          >
+            {activeLine.map((w, i) => (
+              <span
+                key={i}
+                className={
+                  now >= w.start && playing ? "text-amber-300" : "text-white"
+                }
+              >
+                {w.word}{" "}
+              </span>
+            ))}
+          </div>
+        )}
         {!playing && (
           <button
             onClick={togglePlay}
             title="Play (Space)"
-            className="absolute inset-0 flex items-center justify-center bg-black/25"
+            className="absolute inset-0 flex items-center justify-center"
           >
             <span className="flex h-12 w-12 items-center justify-center rounded-full bg-black/70 pl-1 text-xl">
               ▶
@@ -192,7 +254,7 @@ export default function ClipDetail({
           </button>
         )}
         <span className="absolute left-2 top-2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-neutral-300">
-          9:16 preview (center crop)
+          9:16 · captions preview
         </span>
       </div>
 
