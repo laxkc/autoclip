@@ -117,7 +117,11 @@ exclusion windows → score chunk → up to 3 new clips; wild-facts line grew
 resets to proposed for re-render), Exports page → Content Lines (GET /lines:
 all non-rejected clips across videos grouped by label; unrendered clips link
 back to review). Nomination-vs-existing overlap tolerance 30%. E2E 15/15.
-Remaining: 7d posting plan export.
+**7d ✅ ACCEPTED 2026-07-10:** GET /posting-plan (json/csv) — deterministic
+3-week batch schedule: daily pillar rotation across ALL videos' lines,
+rendered compilations/series as weekly anchors, unrendered clips flagged
+with what to render first; buttons on the Content Lines page. Phase 7
+complete — the Content Production Brain (docs/09) is fully shipped.
 
 ## Phase 6 — Dynamic categories  ✅ DONE 2026-07-09 (design: docs/08)
 

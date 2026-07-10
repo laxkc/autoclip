@@ -477,6 +477,114 @@ def content_lines():
         s.close()
 
 
+@app.get("/posting-plan")
+def posting_plan(days: int = 21, format: str = "json"):
+    """Phase 7d (docs/09): a batch posting schedule across all content
+    lines — daily pillar rotation with rendered compilations/series as
+    weekly anchors; 3 weeks by default (pros schedule 3-4 weeks ahead and
+    keep the last week flexible). Deterministic code, no LLM."""
+    import json as _json
+    from datetime import date, timedelta
+
+    s = db.session()
+    try:
+        clip_rows = s.execute(
+            select(db.Clip, db.Video.title)
+            .join(db.Video, db.Clip.video_id == db.Video.id)
+            .where(db.Clip.status != "rejected")
+            .order_by(db.Clip.score.desc())).all()
+        plan_rows = s.execute(
+            select(db.ContentPlan, db.Video.title)
+            .join(db.Video, db.ContentPlan.video_id == db.Video.id)
+            .where(db.ContentPlan.status == "rendered")).all()
+    finally:
+        s.close()
+
+    def label_of(c) -> str:
+        return c.category_label or c.clip_type.replace("-", " ").title()
+
+    # round-robin queues per line, strongest first
+    queues: dict[str, list] = {}
+    for c, title in clip_rows:
+        queues.setdefault(label_of(c), []).append((c, title))
+    order = sorted(queues, key=lambda k: -len(queues[k]))
+
+    anchors = []  # one compilation/series anchor at the start of each week
+    for p, title in plan_rows:
+        paths = _json.loads(p.render_paths or "[]")
+        for i in range(len(paths)):
+            anchors.append((p, title, i, len(paths)))
+
+    entries = []
+    day = 0
+    start = date.today() + timedelta(days=1)
+    li = 0
+    while day < days and (anchors or any(queues.values())):
+        posted = None
+        if day % 7 == 0 and anchors:  # weekly anchor slot
+            p, title, part, n = anchors.pop(0)
+            posted = {
+                "type": p.kind if n == 1 else f"{p.kind}-part-{part + 1}",
+                "line": p.category_label or p.category_slug,
+                "title": p.title, "hook": p.hook,
+                "caption": "", "source_video": title,
+                "download": f"/plans/{p.id}/file?part={part}",
+                "rendered": True,
+            }
+        else:
+            for _ in range(len(order) or 1):
+                line = order[li % len(order)] if order else None
+                li += 1
+                if line and queues.get(line):
+                    c, title = queues[line].pop(0)
+                    posted = {
+                        "type": "clip",
+                        "line": line,
+                        "title": c.title_suggestion or c.hook,
+                        "hook": c.hook, "caption": c.caption,
+                        "source_video": title,
+                        "download": (f"/clips/{c.id}/file" if c.render_path
+                                     else f"(render clip {c.id} first)"),
+                        "rendered": bool(c.render_path),
+                    }
+                    break
+        if posted is None:
+            break
+        entries.append({
+            "day": day + 1,
+            "date": (start + timedelta(days=day)).isoformat(),
+            **posted,
+        })
+        day += 1
+
+    result = {
+        "generated": date.today().isoformat(),
+        "days_scheduled": len(entries),
+        "note": ("Pillar rotation with weekly compilation anchors. "
+                 "Pros keep the following week flexible for reactive "
+                 "content — this plan intentionally stops at "
+                 f"{days} days."),
+        "entries": entries,
+    }
+    if format == "csv":
+        import csv
+        import io
+        buf = io.StringIO()
+        wr = csv.writer(buf)
+        wr.writerow(["day", "date", "type", "line", "title", "hook",
+                     "caption", "source_video", "rendered", "download"])
+        for e in entries:
+            wr.writerow([e["day"], e["date"], e["type"], e["line"],
+                         e["title"], e["hook"], e["caption"],
+                         e["source_video"], e["rendered"], e["download"]])
+        from fastapi.responses import Response
+        return Response(
+            buf.getvalue(), media_type="text/csv",
+            headers={"Content-Disposition":
+                     'attachment; filename="autoclip_posting_plan.csv"'})
+    return result
+
+
 @app.post("/plans/{plan_id}/render")
 def render_plan_endpoint(plan_id: int):
     s = db.session()

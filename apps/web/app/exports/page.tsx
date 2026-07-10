@@ -55,6 +55,22 @@ export default function ExportsPage() {
             each line is a repeatable posting format.
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href="/api/posting-plan?format=csv"
+            className="rounded-md border border-neutral-600 px-4 py-2 text-sm text-neutral-200 hover:border-amber-500 hover:text-amber-300"
+            title="3-week batch schedule: daily pillar rotation, weekly compilation anchors"
+          >
+            📅 Posting plan (CSV)
+          </a>
+          <a
+            href="/api/posting-plan"
+            target="_blank"
+            className="rounded-md border border-neutral-700 px-3 py-2 text-sm text-neutral-400 hover:border-neutral-500"
+          >
+            JSON
+          </a>
+        </div>
         {shown.some((c) => c.render_path) && (
           <a
             href={`/api/exports/zip${filter === "all" ? "" : `?label=${encodeURIComponent(filter)}`}`}
