@@ -153,6 +153,10 @@ DECODER.
 smoothed piecewise crop-x expr (≤24 segments). Verified via synthetic
 tracks (tunnel was down — which proved the silent static fallback);
 NOT scene-cut aware yet, so the switch defaults off.
+LIVE-VERIFIED 2026-07-10 (tunnel restored): 30 real tracked points on
+duckling footage; at t=7s the static crop misses the subject entirely
+while the follow crop has the duck in frame — the reframe rescues the
+subject. mean|diff| vs static: 40.9/38.1/18.4 across timestamps.
 **13d ✅ (2026-07-10):** editor workspace — three-pane redesign
 (280px thumbnail strip / canvas stage 340px / 330px inspector),
 E2E 15/15. Selector contract: [data-clip-row], section h3, hook input

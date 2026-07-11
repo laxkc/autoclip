@@ -882,8 +882,11 @@ export default function ClipDetail({
             </div>
           </div>
           <div>
-            <Kicker icon={Music2} label="Music" />
-            <div className="mt-1.5 flex gap-1">
+            <Kicker icon={Music2} label="Audio" />
+            <p className="mt-1.5 text-[10px] font-medium uppercase tracking-wide text-neutral-600">
+              Music bed
+            </p>
+            <div className="mt-1 flex gap-1">
               {MOODS.map((m) => (
                 <button
                   key={m}
