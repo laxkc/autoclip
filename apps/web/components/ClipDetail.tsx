@@ -36,10 +36,9 @@ const LAYOUTS = ["crop", "blur", "headline", "stack"] as const;
 const CAP_STYLES = ["hormozi", "karaoke", "minimal"] as const;
 const TABS = ["edit", "style", "info"] as const;
 const MOODS = ["off", "chill", "upbeat", "tense", "emotional"] as const;
-// user's target markets: Nepali + Hindi + English for now
+// user's target markets: source is English, output Nepali or English
 const LANGS: [string, string][] = [
   ["ne", "नेपाली"],
-  ["hi", "हिन्दी"],
   ["en", "English"],
 ];
 
@@ -137,14 +136,35 @@ export default function ClipDetail({
     nodes: AudioNode[];
   } | null>(null);
 
+  const [auditioning, setAuditioning] = useState(false);
   const audition = (lang: string, gender: string, style: string) => {
     auditionRef.current?.pause();
+    setAuditioning(true);
     const a = new Audio(
       `/api/dub-preview?lang=${lang}&gender=${gender}&style=${style}`,
     );
     auditionRef.current = a;
-    a.play().catch(() => toast("voice service unreachable", "err"));
+    a.onended = () => setAuditioning(false);
+    setTimeout(() => setAuditioning(false), 8000); // never stick
+    a.onerror = () => {
+      setAuditioning(false);
+      toast("voice service unreachable", "err");
+    };
+    a.play().catch(() => {
+      setAuditioning(false);
+      toast("voice sample blocked — click again", "err");
+    });
   };
+
+  // warm the default voice samples so the first audition is instant
+  useEffect(() => {
+    if (tab !== "style") return;
+    for (const l of ["ne", "en"])
+      fetch(`/api/dub-preview?lang=${l}&gender=male&style=default`).catch(
+        () => {},
+      );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
 
   // voice-polish preview: route the canvas audio through a WebAudio
   // approximation of the ffmpeg chain (docs/15)
@@ -993,8 +1013,13 @@ export default function ClipDetail({
                 </button>
               ))}
             </div>
-            <p className="mt-2.5 text-[10px] font-medium uppercase tracking-wide text-neutral-600">
+            <p className="mt-2.5 flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-neutral-600">
               Voice dub · AI re-voices the clip
+              {auditioning && (
+                <span className="animate-pulse normal-case text-amber-400">
+                  ▶ playing sample…
+                </span>
+              )}
             </p>
             <div className="mt-1 grid grid-cols-4 gap-1">
               <button
