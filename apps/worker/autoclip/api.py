@@ -472,6 +472,41 @@ SAMPLE_LINES = {
 }
 
 
+@app.get("/clips/{clip_id}/dub-audio")
+def clip_dub_audio(clip_id: int, lang: str, gender: str = "male",
+                   style: str = "default"):
+    """The clip's ACTUAL dubbed voice track for the canvas preview —
+    built once per (window, lang, gender, style) and cached. First
+    build pays translation+TTS (~30-60s); repeats are instant."""
+    import json as _json
+
+    from . import dub as dub_mod
+    from .schemas import Transcript
+    s2 = db.session()
+    try:
+        clip = s2.get(db.Clip, clip_id)
+    finally:
+        s2.close()
+    if not clip:
+        raise HTTPException(404, "clip not found")
+    lib = VideoLibrary(clip.video_id)
+    if not lib.transcript.exists():
+        raise HTTPException(404, "no transcript")
+    key = (f"dubprev_{clip_id}_{lang}_{gender}_{style}_"
+           f"{clip.start_time:.1f}_{clip.end_time:.1f}.wav")
+    out = lib.clips_dir / key
+    if not out.exists():
+        lib.clips_dir.mkdir(parents=True, exist_ok=True)
+        transcript = Transcript.model_validate(
+            lib.read_json(lib.transcript))
+        built = dub_mod.build_dub(lib, transcript, clip.start_time,
+                                  clip.end_time, lang, out,
+                                  gender=gender, style=style)
+        if not built:
+            raise HTTPException(503, "dub build failed — check network")
+    return FileResponse(out, media_type="audio/wav")
+
+
 @app.get("/dub-preview")
 def dub_preview(lang: str, gender: str = "male", style: str = "default"):
     """ElevenLabs-style voice audition: a short TTS sample in the

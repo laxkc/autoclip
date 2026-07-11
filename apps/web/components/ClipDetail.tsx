@@ -137,6 +137,61 @@ export default function ClipDetail({
   } | null>(null);
 
   const [auditioning, setAuditioning] = useState(false);
+  const dubRef = useRef<HTMLAudioElement>(null);
+  const [dubUrl, setDubUrl] = useState<string | null>(null);
+  const [dubBuilding, setDubBuilding] = useState(false);
+
+  // the canvas speaks the dub: fetch the clip's actual dubbed track
+  // (cached server-side) and swap it in for the original voice
+  useEffect(() => {
+    const lang = effects.dub_lang;
+    if (!lang) {
+      setDubUrl(null);
+      setDubBuilding(false);
+      if (videoRef.current) videoRef.current.muted = false;
+      return;
+    }
+    let dead = false;
+    setDubBuilding(true);
+    setDubUrl(null);
+    fetch(
+      `/api/clips/${clip.id}/dub-audio?lang=${lang}&gender=${
+        effects.dub_voice || "male"
+      }&style=${effects.dub_style || "default"}`,
+    )
+      .then((r) => (r.ok ? r.blob() : Promise.reject()))
+      .then((blob) => {
+        if (!dead) setDubUrl(URL.createObjectURL(blob));
+      })
+      .catch(() => {
+        if (!dead) toast("dub build failed — check network", "err");
+      })
+      .finally(() => {
+        if (!dead) setDubBuilding(false);
+      });
+    return () => {
+      dead = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effects.dub_lang, effects.dub_voice, effects.dub_style, clip.id]);
+
+  // keep the dub track in lockstep with the canvas
+  useEffect(() => {
+    const v = videoRef.current;
+    const d = dubRef.current;
+    if (!v) return;
+    if (dubUrl && d) {
+      v.muted = true;
+      if (playing) {
+        d.currentTime = Math.max(0, v.currentTime - start);
+        d.play().catch(() => {});
+      } else {
+        d.pause();
+      }
+    } else {
+      v.muted = false;
+    }
+  }, [dubUrl, playing, start]);
   const audition = (lang: string, gender: string, style: string) => {
     auditionRef.current?.pause();
     setAuditioning(true);
@@ -728,6 +783,18 @@ export default function ClipDetail({
           {effects.music && (
             <span className="pointer-events-none absolute bottom-2 left-2 z-10 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-neutral-200">
               <Music2 size={10} /> {effects.music}
+            </span>
+          )}
+          {dubUrl && <audio ref={dubRef} src={dubUrl} preload="auto" />}
+          {(dubBuilding || (effects.dub_lang && dubUrl)) && (
+            <span className="pointer-events-none absolute left-2 top-2 z-10 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-neutral-200">
+              {dubBuilding ? (
+                <span className="animate-pulse">
+                  building {effects.dub_lang} voice… ~30s first time
+                </span>
+              ) : (
+                <>🗣 {effects.dub_lang} dub</>
+              )}
             </span>
           )}
           {translating && (
