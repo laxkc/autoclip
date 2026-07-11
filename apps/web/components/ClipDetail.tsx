@@ -941,6 +941,19 @@ export default function ClipDetail({
               ))}
             </div>
             {effects.dub_lang && (
+              <div className="mt-1.5 flex gap-1">
+                {(["male", "female"] as const).map((g) => (
+                  <button
+                    key={g}
+                    onClick={() => saveEffects({ dub_voice: g })}
+                    className={`flex-1 ${pill((effects.dub_voice || "male") === g)}`}
+                  >
+                    {g} voice
+                  </button>
+                ))}
+              </div>
+            )}
+            {effects.dub_lang && (
               <p className="mt-1 text-[10px] leading-relaxed text-neutral-600">
                 Replaces the voice with a neural {effects.dub_lang.toUpperCase()}{" "}
                 speaker, timed to the transcript. Pair it with the same

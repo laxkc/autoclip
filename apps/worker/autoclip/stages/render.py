@@ -450,7 +450,8 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
         from .. import dub as dub_mod
         dub_path = dub_mod.build_dub(
             lib, transcript, start, end, effects["dub_lang"],
-            out.parent / f".{out.stem}_dub.wav")
+            out.parent / f".{out.stem}_dub.wav",
+            gender=effects.get("dub_voice") or "male")
         if dub_path:
             log.info("voice dub active: %s", effects["dub_lang"])
     # the speech source: the dub (input added in cmd()) or [0:a]

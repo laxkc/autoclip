@@ -415,6 +415,53 @@ def score_candidates(lib: VideoLibrary, meta: VideoMeta,
     return result
 
 
+def translate_dub(lib: VideoLibrary, key: str, texts: list[str],
+                  lang: str) -> "list[str] | None":
+    """Dub-specific TRANSCREATION (docs/15): natural spoken language a
+    native speaker would actually say — not the caption path's literal,
+    length-matched translation. Cached separately in translations.json."""
+    import json
+
+    cache_path = lib.root / "translations.json"
+    cache = (json.loads(cache_path.read_text())
+             if cache_path.exists() else {})
+    ck = f"{key}|dubv2|{lang}"
+    if ck in cache:
+        return cache[ck]
+    if not texts:
+        return []
+
+    numbered = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(texts))
+    lang_name = LANG_NAMES.get(lang, lang)
+    prompt = f"""You are dubbing a short-form video into {lang_name}. These are consecutive spoken lines from ONE passage. LOCALIZE them — write what a native {lang_name} speaker would naturally SAY out loud, not a literal translation:
+- conversational, idiomatic, natural spoken rhythm — it must sound like a real person talking
+- prioritize the MEANING and flow; restructure sentences freely when the literal form would sound odd
+- each line must be speakable in roughly the same time as its source line
+- keep names and numbers as-is
+
+LINES
+{numbered}
+
+OUTPUT
+Respond with ONLY a JSON array of {len(texts)} strings, same order."""
+    for attempt in range(config.CLAUDE_MAX_RETRIES + 1):
+        try:
+            reply = claude_code.ask(prompt)
+            out = claude_code.extract_json_array(reply)
+            if len(out) >= len(texts) * 0.8:
+                result = [str(x) for x in out[:len(texts)]]
+                cache[ck] = result
+                cache_path.write_text(json.dumps(cache, indent=2))
+                return result
+        except claude_code.ClaudeCodeError as e:
+            log.warning("dub translate attempt %d failed: %s",
+                        attempt + 1, e)
+            if attempt < config.CLAUDE_MAX_RETRIES:
+                import time
+                time.sleep(config.CLAUDE_RETRY_BACKOFF_SEC)
+    return None
+
+
 def analyze_feedback(kept: list[dict], rejected: list[dict],
                      hook_edits: list[dict]) -> "dict | None":
     """Learn the user's taste from their keep/kill/edit history (docs/07

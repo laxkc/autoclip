@@ -58,6 +58,7 @@ export type Clip = {
     motion?: string | null;
     audio?: string | null;
     dub_lang?: string | null;
+    dub_voice?: string | null;
   };
   score: number;
   score_breakdown: Record<string, number>;

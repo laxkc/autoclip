@@ -944,7 +944,7 @@ def clip_feedback(clip_id: int, body: FeedbackIn):
                 allowed = {"music", "punch_zoom", "caption_lang",
                            "spotlight", "bg_blur", "trails",
                            "subject_follow", "motion", "audio",
-                           "dub_lang"}
+                           "dub_lang", "dub_voice"}
                 current = _json.loads(clip.effects or "{}")
                 current.update({k: v for k, v in fx.items()
                                 if k in allowed})

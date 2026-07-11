@@ -18,7 +18,12 @@ Deep/Crisp/Radio/Raw — highpass/denoise/compress/EQ/de-ess before the
 music duck) + voice DUB (`effects.dub_lang`: Claude translates the
 transcript segments, edge-tts neural voices re-speak them, each line
 tempo-fitted into its transcript window and mixed at the right
-offsets; REPLACES the original speech; None on any failure → original
+offsets; REPLACES the original speech; None on any failure → original.
+Dub translation is TRANSCREATION (adapter.translate_dub, cached as
+dubv2|lang): natural spoken language a native speaker would say —
+restructure freely, idiomatic, roughly time-matched — NOT the caption
+path's literal length-matched translation. Male/female neural voice
+per language (effects.dub_voice)
 audio). Needs internet at render time. | `effects.music/audio/dub_lang` |
 | SAM3 | spotlight, bg-blur, (trails gated) | `effects` |
 

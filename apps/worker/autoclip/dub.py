@@ -23,15 +23,14 @@ from .schemas import Transcript
 
 log = logging.getLogger("autoclip.dub")
 
-VOICES = {
-    "ne": "ne-NP-SagarNeural",
-    "es": "es-ES-AlvaroNeural",
-    "fr": "fr-FR-HenriNeural",
-    "de": "de-DE-ConradNeural",
-    "pt": "pt-BR-AntonioNeural",
-    "hi": "hi-IN-MadhurNeural",
-    "ja": "ja-JP-KeitaNeural",
-    "en": "en-US-ChristopherNeural",
+VOICES: dict[str, dict[str, str]] = {
+    "ne": {"male": "ne-NP-SagarNeural", "female": "ne-NP-HemkalaNeural"},
+    "hi": {"male": "hi-IN-MadhurNeural", "female": "hi-IN-SwaraNeural"},
+    "en": {"male": "en-US-ChristopherNeural",
+           "female": "en-US-JennyNeural"},
+    "es": {"male": "es-ES-AlvaroNeural", "female": "es-ES-ElviraNeural"},
+    "fr": {"male": "fr-FR-HenriNeural", "female": "fr-FR-DeniseNeural"},
+    "de": {"male": "de-DE-ConradNeural", "female": "de-DE-KatjaNeural"},
 }
 
 
@@ -46,8 +45,10 @@ def _dur(ffprobe: str, p: Path) -> float:
 
 
 def build_dub(lib: VideoLibrary, transcript: Transcript, start: float,
-              end: float, lang: str, out: Path) -> "Path | None":
-    voice = VOICES.get(lang)
+              end: float, lang: str, out: Path,
+              gender: str = "male") -> "Path | None":
+    voice = VOICES.get(lang, {}).get(gender) or VOICES.get(
+        lang, {}).get("male")
     if not voice:
         return None
     segs = [s for s in transcript.segments
@@ -57,7 +58,7 @@ def build_dub(lib: VideoLibrary, transcript: Transcript, start: float,
         return None
 
     texts = [s.text.strip() for s in segs]
-    translated = adapter.translate_captions(
+    translated = adapter.translate_dub(
         lib, f"dub{start:.1f}-{end:.1f}", texts, lang)
     if not translated:
         return None
