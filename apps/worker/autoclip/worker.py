@@ -38,7 +38,11 @@ def _download_youtube(url: str, video_id: str) -> Path:
     if out.exists():
         return out
     opts = {
-        "format": "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]",
+        # full source quality (docs/07): the 9:16 crop takes a ~56%-wide
+        # region of a 16:9 frame — a 720p source means upscaling. Fetch
+        # the best stream up to 4K so crops stay at/above 1080 wide.
+        "format": ("bv*[height<=2160][ext=mp4]+ba[ext=m4a]"
+                   "/b[height<=2160]/bv*+ba/b"),
         "merge_output_format": "mp4",
         "outtmpl": str(out),
         "quiet": True,

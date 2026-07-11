@@ -565,7 +565,7 @@ def _render_segment(lib: VideoLibrary, transcript: Transcript,
         audio_opts: list[str] = ["-an"]
         if agraph:
             maps += ["-map", "[aout]"]
-            audio_opts = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
+            audio_opts = ["-c:a", "aac", "-b:a", "256k", "-ar", "48000"]
         return [
             ffmpeg_bin, "-y", "-v", "error", *inputs,
             "-filter_complex", full, *maps, *audio_opts, *video_opts,
@@ -743,6 +743,6 @@ def _xfade_combine(segs: "list[Path]", out: Path) -> None:
         ffmpeg_bin, "-y", "-v", "error", *inputs,
         "-filter_complex", graph, "-map", "[v]", "-map", "[aout]",
         "-c:v", config.VIDEO_ENCODER, "-b:v", config.RENDER_BITRATE,
-        "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+        "-c:a", "aac", "-b:a", "256k", "-ar", "48000",
         "-r", "30", "-movflags", "+faststart", str(out),
     ])
