@@ -23,7 +23,15 @@ Dub translation is TRANSCREATION (adapter.translate_dub, cached as
 dubv2|lang): natural spoken language a native speaker would say —
 restructure freely, idiomatic, roughly time-matched — NOT the caption
 path's literal length-matched translation. Male/female neural voice
-per language (effects.dub_voice)
+per language (effects.dub_voice). VOICE CHARACTERS (effects.dub_style,
+~/AutoClip/presets/voices.json): Default/Narrator/Energetic/Casual/
+Deep Movie/Calm — en swaps real neural voices (Christopher/Guy/Brian/
+Andrew/Steffan); ne/hi have ONE male voice so characters are prosody
+(--rate/--pitch, = syntax required for negatives) + ffmpeg EQ shaped.
+PREVIEWS: GET /dub-preview auditions a cached TTS sample per
+(lang,gender,style) — language/gender/character pills play it on
+click; voice-polish pills route the canvas audio through a WebAudio
+approximation of the ffmpeg chain
 audio). Needs internet at render time. | `effects.music/audio/dub_lang` |
 | SAM3 | spotlight, bg-blur, (trails gated) | `effects` |
 

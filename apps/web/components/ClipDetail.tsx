@@ -129,6 +129,76 @@ export default function ClipDetail({
   const [colorPresets, setColorPresets] = useState<Record<string, ColorPreset>>({});
   const [motionPresets, setMotionPresets] = useState<Record<string, MotionPreset>>({});
   const [audioPresets, setAudioPresets] = useState<Record<string, AudioPreset>>({});
+  const [voiceStyles, setVoiceStyles] = useState<Record<string, { label: string }>>({});
+  const auditionRef = useRef<HTMLAudioElement | null>(null);
+  const webAudio = useRef<{
+    ctx: AudioContext;
+    src: MediaElementAudioSourceNode;
+    nodes: AudioNode[];
+  } | null>(null);
+
+  const audition = (lang: string, gender: string, style: string) => {
+    auditionRef.current?.pause();
+    const a = new Audio(
+      `/api/dub-preview?lang=${lang}&gender=${gender}&style=${style}`,
+    );
+    auditionRef.current = a;
+    a.play().catch(() => toast("voice service unreachable", "err"));
+  };
+
+  // voice-polish preview: route the canvas audio through a WebAudio
+  // approximation of the ffmpeg chain (docs/15)
+  const applyPolishPreview = (name: string) => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (!webAudio.current) {
+      const ctx = new AudioContext();
+      webAudio.current = {
+        ctx,
+        src: ctx.createMediaElementSource(v),
+        nodes: [],
+      };
+    }
+    const { ctx, src, nodes } = webAudio.current;
+    ctx.resume();
+    src.disconnect();
+    nodes.forEach((n) => n.disconnect());
+    const chain: AudioNode[] = [];
+    const biquad = (type: BiquadFilterType, f: number, gain = 0, q = 1) => {
+      const n = ctx.createBiquadFilter();
+      n.type = type;
+      n.frequency.value = f;
+      n.gain.value = gain;
+      n.Q.value = q;
+      chain.push(n);
+    };
+    if (name === "podcast_pro") {
+      biquad("highpass", 90);
+      biquad("peaking", 3200, 2.5, 1.4);
+      const c = ctx.createDynamicsCompressor();
+      c.threshold.value = -18;
+      c.ratio.value = 3;
+      chain.push(c);
+    } else if (name === "deep") {
+      biquad("lowshelf", 110, 4);
+    } else if (name === "bright") {
+      biquad("peaking", 7800, 3, 1.5);
+    } else if (name === "radio") {
+      biquad("highpass", 280);
+      biquad("lowpass", 3600);
+      const c = ctx.createDynamicsCompressor();
+      c.threshold.value = -20;
+      c.ratio.value = 6;
+      chain.push(c);
+    }
+    let prev: AudioNode = src;
+    for (const n of chain) {
+      prev.connect(n);
+      prev = n;
+    }
+    prev.connect(ctx.destination);
+    webAudio.current.nodes = chain;
+  };
   const [capPreset, setCapPreset] = useState(clip.caption_preset || "");
   const [colorPreset, setColorPreset] = useState(clip.color_preset || "");
 
@@ -138,6 +208,7 @@ export default function ClipDetail({
       setColorPresets(d.colors);
       setMotionPresets(d.motions ?? {});
       setAudioPresets(d.audio ?? {});
+      setVoiceStyles((d as { voices?: Record<string, { label: string }> }).voices ?? {});
     }).catch(() => {});
   }, []);
   useEffect(() => {
@@ -910,7 +981,10 @@ export default function ClipDetail({
               {Object.entries(audioPresets).map(([name, a]) => (
                 <button
                   key={name}
-                  onClick={() => saveEffects({ audio: name })}
+                  onClick={() => {
+                    saveEffects({ audio: name });
+                    applyPolishPreview(name);
+                  }}
                   className={pill(
                     (effects.audio || "clean") === name,
                   )}
@@ -932,8 +1006,12 @@ export default function ClipDetail({
               {LANGS.map(([code, name]) => (
                 <button
                   key={code}
-                  onClick={() => saveEffects({ dub_lang: code })}
-                  title={`Neural ${name} voice replaces the speech (needs internet at render time)`}
+                  onClick={() => {
+                    saveEffects({ dub_lang: code });
+                    audition(code, effects.dub_voice || "male",
+                      effects.dub_style || "default");
+                  }}
+                  title={`Neural ${name} voice — click to hear a sample`}
                   className={`uppercase ${pill(effects.dub_lang === code)}`}
                 >
                   {code}
@@ -945,10 +1023,32 @@ export default function ClipDetail({
                 {(["male", "female"] as const).map((g) => (
                   <button
                     key={g}
-                    onClick={() => saveEffects({ dub_voice: g })}
+                    onClick={() => {
+                      saveEffects({ dub_voice: g });
+                      if (effects.dub_lang)
+                        audition(effects.dub_lang, g,
+                          effects.dub_style || "default");
+                    }}
                     className={`flex-1 ${pill((effects.dub_voice || "male") === g)}`}
                   >
                     {g} voice
+                  </button>
+                ))}
+              </div>
+            )}
+            {effects.dub_lang && (
+              <div className="mt-1.5 grid grid-cols-3 gap-1">
+                {Object.entries(voiceStyles).map(([name, vs]) => (
+                  <button
+                    key={name}
+                    onClick={() => {
+                      saveEffects({ dub_style: name });
+                      audition(effects.dub_lang!, effects.dub_voice || "male", name);
+                    }}
+                    title="Click to hear this voice character"
+                    className={pill((effects.dub_style || "default") === name)}
+                  >
+                    {vs.label}
                   </button>
                 ))}
               </div>

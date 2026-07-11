@@ -131,6 +131,26 @@ AUDIO: dict[str, dict] = {
     "raw": {"label": "Raw", "chain": "anull"},
 }
 
+# ElevenLabs-style voice characters (docs/15): en swaps real neural
+# voices; ne/hi have ONE male voice so characters are prosody+EQ shaped
+VOICE_STYLES: dict[str, dict] = {
+    "default": {"label": "Default", "rate": "+0%", "pitch": "+0Hz",
+                "post": "", "en_voice": None},
+    "narrator": {"label": "Narrator", "rate": "-8%", "pitch": "-12Hz",
+                 "post": "equalizer=f=140:t=q:w=1.2:g=3",
+                 "en_voice": "en-US-ChristopherNeural"},
+    "energetic": {"label": "Energetic", "rate": "+18%", "pitch": "+5Hz",
+                  "post": "", "en_voice": "en-US-GuyNeural"},
+    "casual": {"label": "Casual", "rate": "+3%", "pitch": "+0Hz",
+               "post": "", "en_voice": "en-US-BrianNeural"},
+    "deep_movie": {"label": "Deep Movie", "rate": "-5%", "pitch": "-20Hz",
+                   "post": "equalizer=f=110:t=q:w=1.1:g=5,"
+                           "acompressor=threshold=-16dB:ratio=3",
+                   "en_voice": "en-US-AndrewNeural"},
+    "calm": {"label": "Calm", "rate": "-12%", "pitch": "-5Hz",
+             "post": "", "en_voice": "en-US-SteffanNeural"},
+}
+
 PRESETS_DIR = config.AUTOCLIP_HOME / "presets"
 
 
@@ -163,6 +183,10 @@ def motions() -> dict[str, dict]:
 
 def audio() -> dict[str, dict]:
     return _load("audio", AUDIO)
+
+
+def voice_styles() -> dict[str, dict]:
+    return _load("voices", VOICE_STYLES)
 
 
 def for_line(slug: str, label: str) -> dict:

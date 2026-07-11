@@ -44,11 +44,33 @@ def _dur(ffprobe: str, p: Path) -> float:
         return 0.0
 
 
-def build_dub(lib: VideoLibrary, transcript: Transcript, start: float,
-              end: float, lang: str, out: Path,
-              gender: str = "male") -> "Path | None":
+def resolve_voice(lang: str, gender: str, style: str) -> tuple:
+    """(voice, rate, pitch, post_chain) for a character (docs/15)."""
+    from . import presets
+    st = presets.voice_styles().get(style or "default") or {}
     voice = VOICES.get(lang, {}).get(gender) or VOICES.get(
         lang, {}).get("male")
+    if lang == "en" and gender == "male" and st.get("en_voice"):
+        voice = st["en_voice"]  # real voice swap where MS has a roster
+    return (voice, st.get("rate", "+0%"), st.get("pitch", "+0Hz"),
+            st.get("post", ""))
+
+
+def synth(text: str, voice: str, rate: str, pitch: str,
+          out: Path) -> bool:
+    r = subprocess.run(
+        ["edge-tts", f"--voice={voice}", f"--rate={rate}",
+         f"--pitch={pitch}", f"--text={text}",
+         f"--write-media={out}"],
+        capture_output=True, text=True, timeout=60)
+    return r.returncode == 0 and out.exists()
+
+
+def build_dub(lib: VideoLibrary, transcript: Transcript, start: float,
+              end: float, lang: str, out: Path,
+              gender: str = "male",
+              style: str = "default") -> "Path | None":
+    voice, rate, pitch, post = resolve_voice(lang, gender, style)
     if not voice:
         return None
     segs = [s for s in transcript.segments
@@ -73,20 +95,17 @@ def build_dub(lib: VideoLibrary, transcript: Transcript, start: float,
             if not text.strip():
                 continue
             raw = work / f"{i}.mp3"
-            r = subprocess.run(
-                ["edge-tts", "--voice", voice, "--text", text.strip(),
-                 "--write-media", str(raw)],
-                capture_output=True, text=True, timeout=60)
-            if r.returncode != 0 or not raw.exists():
-                log.warning("edge-tts failed on segment %d: %s",
-                            i, r.stderr[-200:])
+            if not synth(text.strip(), voice, rate, pitch, raw):
+                log.warning("edge-tts failed on segment %d", i)
                 return None
             slot = max(0.6, min(seg.end, end) - max(seg.start, start))
             tempo = max(0.7, min(_dur(ffprobe, raw) / slot, 1.6))
             fit = work / f"{i}.wav"
             subprocess.run(
                 [ffmpeg, "-y", "-v", "error", "-i", str(raw),
-                 "-af", f"atempo={tempo:.3f}", "-ar", "48000", "-ac", "1",
+                 "-af", f"atempo={tempo:.3f}"
+                 + (f",{post}" if post else ""),
+                 "-ar", "48000", "-ac", "1",
                  str(fit)], check=True, timeout=60)
             fitted.append((max(0.0, seg.start - start), fit))
         if not fitted:

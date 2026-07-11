@@ -59,6 +59,7 @@ export type Clip = {
     audio?: string | null;
     dub_lang?: string | null;
     dub_voice?: string | null;
+    dub_style?: string | null;
   };
   score: number;
   score_breakdown: Record<string, number>;
@@ -197,6 +198,7 @@ export const api = {
           colors: Record<string, ColorPreset>;
           motions: Record<string, MotionPreset>;
           audio: Record<string, AudioPreset>;
+          voices: Record<string, { label: string }>;
         }>,
     ),
   videos: () => fetch("/api/videos").then((r) => j<Video[]>(r)),

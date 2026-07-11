@@ -454,7 +454,8 @@ def list_presets():
     """Per-dimension preset galleries (docs/15)."""
     from . import presets
     return {"captions": presets.captions(), "colors": presets.colors(),
-            "motions": presets.motions(), "audio": presets.audio()}
+            "motions": presets.motions(), "audio": presets.audio(),
+            "voices": presets.voice_styles()}
 
 
 @app.get("/templates")
@@ -462,6 +463,42 @@ def list_templates():
     """Legacy global templates (docs/14, superseded by /presets)."""
     from . import templates
     return templates.load()
+
+
+SAMPLE_LINES = {
+    "ne": "नमस्ते! यो भिडियोको आवाज यस्तै सुनिन्छ।",
+    "hi": "नमस्ते! इस वीडियो की आवाज़ ऐसी सुनाई देगी।",
+    "en": "Hey! This is how your video's voice will sound.",
+}
+
+
+@app.get("/dub-preview")
+def dub_preview(lang: str, gender: str = "male", style: str = "default"):
+    """ElevenLabs-style voice audition: a short TTS sample in the
+    selected character, cached per (lang,gender,style)."""
+    from . import dub as dub_mod
+    text = SAMPLE_LINES.get(lang)
+    if not text:
+        raise HTTPException(422, "unsupported language")
+    voice, rate, pitch, post = dub_mod.resolve_voice(lang, gender, style)
+    if not voice:
+        raise HTTPException(422, "no voice for that combination")
+    cache = config.AUTOCLIP_HOME / "voice_samples"
+    cache.mkdir(parents=True, exist_ok=True)
+    out = cache / f"{lang}_{gender}_{style}.mp3"
+    if not out.exists():
+        raw = cache / f".{out.stem}_raw.mp3"
+        if not dub_mod.synth(text, voice, rate, pitch, raw):
+            raise HTTPException(503, "voice service unreachable")
+        if post:
+            import subprocess as _sp
+            ffmpeg, _ = config.ffmpeg_paths()
+            _sp.run([ffmpeg, "-y", "-v", "error", "-i", str(raw),
+                     "-af", post, str(out)], check=True, timeout=60)
+            raw.unlink(missing_ok=True)
+        else:
+            raw.rename(out)
+    return FileResponse(out, media_type="audio/mpeg")
 
 
 @app.get("/taste")
@@ -944,7 +981,7 @@ def clip_feedback(clip_id: int, body: FeedbackIn):
                 allowed = {"music", "punch_zoom", "caption_lang",
                            "spotlight", "bg_blur", "trails",
                            "subject_follow", "motion", "audio",
-                           "dub_lang", "dub_voice"}
+                           "dub_lang", "dub_voice", "dub_style"}
                 current = _json.loads(clip.effects or "{}")
                 current.update({k: v for k, v in fx.items()
                                 if k in allowed})
