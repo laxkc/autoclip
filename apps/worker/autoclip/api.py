@@ -464,6 +464,51 @@ def list_templates():
     return templates.load()
 
 
+@app.get("/taste")
+def get_taste():
+    import json as _json
+    p = config.AUTOCLIP_HOME / "taste.json"
+    return _json.loads(p.read_text()) if p.exists() else {}
+
+
+@app.post("/taste/rebuild")
+def rebuild_taste():
+    """Learn the editor's taste from all keep/kill/edit decisions
+    (docs/07 Phase 14). Live Claude call — takes ~20s."""
+    import json as _json
+
+    from .llm import adapter
+    s = db.session()
+    try:
+        clips = {c.id: c for c in s.query(db.Clip).all()}
+        kept, rejected, hook_edits = [], [], []
+        for c in clips.values():
+            row = {"category": c.category_label or c.clip_type,
+                   "duration": c.end_time - c.start_time,
+                   "score": c.score or 0, "hook": c.hook or ""}
+            if c.status in ("approved", "exported") or c.render_path:
+                kept.append(row)
+            elif c.status == "rejected":
+                rejected.append(row)
+        for f in s.query(db.Feedback).filter(
+                db.Feedback.decision == "edited").all():
+            try:
+                d = _json.loads(f.edit_delta or "{}")
+            except Exception:
+                continue
+            c = clips.get(f.clip_id)
+            if d.get("hook") and c and d["hook"] != c.hook:
+                hook_edits.append({"old": c.hook, "new": d["hook"]})
+    finally:
+        s.close()
+    taste = adapter.analyze_feedback(kept, rejected, hook_edits)
+    if not taste:
+        raise HTTPException(
+            422, f"not enough decisions yet ({len(kept)} kept, "
+                 f"{len(rejected)} rejected; need 8+) or Claude failed")
+    return taste
+
+
 @app.get("/videos/{video_id}/watermark")
 def get_watermark(video_id: str):
     """Warn-only watermark detection (docs/07 Phase 11). Computes and

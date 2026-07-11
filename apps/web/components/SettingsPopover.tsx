@@ -10,6 +10,7 @@ import { useToast } from "@/components/Toast";
 export default function SettingsPopover() {
   const [open, setOpen] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [taste, setTaste] = useState("");
   const ref = useRef<HTMLDivElement>(null);
   const toast = useToast();
 
@@ -24,7 +25,7 @@ export default function SettingsPopover() {
         setOpen(false);
     };
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+  return () => document.removeEventListener("mousedown", close);
   }, []);
 
   const save = async (delta: Partial<Settings>) => {
@@ -95,6 +96,25 @@ export default function SettingsPopover() {
               <p className="text-[11px] leading-relaxed text-neutral-600">
                 Applied at render time to all new renders.
               </p>
+              <button
+                onClick={async () => {
+                  setTaste("learning…");
+                  try {
+                    const r = await fetch("/api/taste/rebuild", {
+                      method: "POST",
+                    });
+                    setTaste(r.ok ? "taste updated ✓" : "failed — need 8+ decisions");
+                  } catch {
+                    setTaste("failed");
+                  }
+                }}
+                className="w-full rounded-md border border-neutral-700 px-2 py-1.5 text-xs text-neutral-300 transition-colors hover:border-amber-500 hover:text-amber-300"
+              >
+                Learn my taste from past decisions
+              </button>
+              {taste && (
+                <p className="text-[11px] text-neutral-500">{taste}</p>
+              )}
             </div>
           )}
         </div>

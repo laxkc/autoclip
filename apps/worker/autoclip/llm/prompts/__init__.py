@@ -290,6 +290,31 @@ def _rubric_block(preset: str, profile: Optional[VideoProfile]) -> tuple[str, st
             f"clip_type must be one of: {CLIP_TYPES}.")
 
 
+def _taste_block() -> str:
+    """The user's learned taste (docs/07 Phase 14) — injected into
+    scoring so future picks match their approve/reject history."""
+    import json as _json
+
+    from ... import config as _config
+    p = _config.AUTOCLIP_HOME / "taste.json"
+    if not p.exists():
+        return ""
+    try:
+        t = _json.loads(p.read_text())
+    except Exception:
+        return ""
+    prefer = "\n".join(f"- {x}" for x in t.get("prefer", [])[:5])
+    avoid = "\n".join(f"- {x}" for x in t.get("avoid", [])[:4])
+    return (f"""THIS EDITOR'S TASTE (learned from their past decisions — weight it heavily)
+they keep:
+{prefer}
+they kill:
+{avoid}
+hook style: {t.get("hook_style", "")}
+
+""")
+
+
 def build_scoring_prompt(meta: VideoMeta, candidates: list[Candidate],
                          preset: str,
                          profile: Optional[VideoProfile] = None) -> str:
@@ -307,6 +332,7 @@ def build_scoring_prompt(meta: VideoMeta, candidates: list[Candidate],
         )
     candidate_text = "\n\n".join(blocks)
     rubric, type_instruction = _rubric_block(preset, profile)
+    taste = _taste_block()
 
     return f"""You are an expert short-form video editor. You pick the best moments from long videos to become TikTok/Reels/Shorts clips. You only see text descriptions of candidate windows, never the video itself.
 
@@ -315,7 +341,7 @@ title: {meta.title}
 duration: {meta.duration:.0f}s
 has speech transcript: {"yes" if candidates and any(c.transcript_excerpt for c in candidates) else "no"}
 
-{rubric}
+{taste}{rubric}
 
 CANDIDATES
 {candidate_text}

@@ -69,6 +69,36 @@ def ask(prompt: str, allow_read: bool = False, max_turns: int = 1) -> str:
     return result
 
 
+def extract_json_object(text: str) -> dict:
+    """Pull the first JSON object out of a reply (tolerates prose/fences)."""
+    import json as _json
+    start = text.find("{")
+    if start == -1:
+        raise ClaudeCodeError("no JSON object in reply")
+    depth = 0
+    in_string = False
+    escape = False
+    for i in range(start, len(text)):
+        ch = text[i]
+        if escape:
+            escape = False
+        elif ch == "\\" and in_string:
+            escape = True
+        elif ch == '"':
+            in_string = not in_string
+        elif not in_string:
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        return _json.loads(text[start:i + 1])
+                    except _json.JSONDecodeError as e:
+                        raise ClaudeCodeError(f"bad JSON object: {e}")
+    raise ClaudeCodeError("unterminated JSON object in reply")
+
+
 def extract_json_array(text: str) -> list:
     """Pull the first JSON array out of a reply (tolerates stray prose/fences)."""
     start = text.find("[")

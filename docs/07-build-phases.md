@@ -123,6 +123,17 @@ rendered compilations/series as weekly anchors, unrendered clips flagged
 with what to render first; buttons on the Content Lines page. Phase 7
 complete — the Content Production Brain (docs/09) is fully shipped.
 
+## Phase 14 — Feedback-driven taste tuning  ✅ (2026-07-10)
+
+adapter.analyze_feedback learns the editor's taste from all keep/kill/
+hook-edit decisions (one batched Claude call) → ~/AutoClip/taste.json →
+injected into every scoring prompt ("THIS EDITOR'S TASTE … weight it
+heavily"). POST /taste/rebuild (+GET /taste); "Learn my taste" button in
+the settings gear. Verified on 532 real decisions: the learned profile
+correctly extracted the user's actual patterns (keeps resolved
+outcomes/stakes, kills pure cuteness/teasers/meta-commentary) and the
+block reaches build_scoring_prompt (asserted). Needs 8+ decisions.
+
 ## Phase 13 — Per-dimension preset system  ◀ CURRENT (design: docs/15)
 
 13a captions/colors preset files + clip fields + render resolution +

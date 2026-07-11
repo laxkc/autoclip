@@ -413,3 +413,52 @@ def score_candidates(lib: VideoLibrary, meta: VideoMeta,
                        fallback=fallback, verdicts=verdicts)
     lib.write_model(lib.llm_scores, result)
     return result
+
+
+def analyze_feedback(kept: list[dict], rejected: list[dict],
+                     hook_edits: list[dict]) -> "dict | None":
+    """Learn the user's taste from their keep/kill/edit history (docs/07
+    Phase 14). Returns {prefer, avoid, hook_style} and caches to
+    ~/AutoClip/taste.json; scoring + hook prompts inject it."""
+    import json
+
+    if len(kept) + len(rejected) < 8:
+        return None
+
+    def _rows(rows):
+        return "\n".join(
+            f"- [{r['category']}] {r['duration']:.0f}s "
+            f"score {r['score']:.1f}: \"{r['hook']}\"" for r in rows[:40])
+
+    edits = "\n".join(
+        f"- wrote: \"{e['new']}\"  (replacing: \"{e['old']}\")"
+        for e in hook_edits[:15] if e.get("new") and e.get("old"))
+    prompt = f"""You are analyzing a video editor's decisions to learn their taste. They APPROVED these clips:
+
+{_rows(kept)}
+
+They REJECTED these:
+
+{_rows(rejected) or '(none)'}
+
+Hooks they rewrote by hand (their wording replacing the AI's):
+
+{edits or '(none)'}
+
+OUTPUT
+Respond with ONLY a JSON object:
+{{"prefer": ["3-5 concrete patterns they keep"], "avoid": ["2-4 patterns they kill"], "hook_style": "one sentence describing how they like hooks written"}}"""
+    for attempt in range(config.CLAUDE_MAX_RETRIES + 1):
+        try:
+            reply = claude_code.ask(prompt)
+            taste = claude_code.extract_json_object(reply)
+            if taste.get("prefer"):
+                (config.AUTOCLIP_HOME / "taste.json").write_text(
+                    json.dumps(taste, indent=2))
+                return taste
+        except claude_code.ClaudeCodeError as e:
+            log.warning("taste attempt %d failed: %s", attempt + 1, e)
+            if attempt < config.CLAUDE_MAX_RETRIES:
+                import time
+                time.sleep(config.CLAUDE_RETRY_BACKOFF_SEC)
+    return None
