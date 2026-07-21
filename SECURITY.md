@@ -5,7 +5,7 @@
 If you discover a security vulnerability in AutoClip, please report it
 **privately** — do not open a public issue.
 
-Use GitHub's [private vulnerability reporting](https://github.com/laxkc/autoclip/security/advisories/new)
+Use GitHub's [private vulnerability reporting](https://github.com/laxman-kc/autoclip/security/advisories/new)
 ("Report a vulnerability" under the repository's **Security** tab).
 
 Please include:

@@ -128,7 +128,7 @@ AutoClip is a cross-platform desktop application. It runs locally on:
 ## Installation
 
 ```bash
-git clone https://github.com/laxkc/autoclip.git
+git clone https://github.com/laxman-kc/autoclip.git
 cd autoclip
 make sync          # uv sync (worker) + npm install (web)
 ```

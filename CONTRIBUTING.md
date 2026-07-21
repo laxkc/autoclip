@@ -15,7 +15,7 @@ authenticated on your `PATH`. See
 [Platforms & requirements](README.md#platforms--requirements) for details.
 
 ```bash
-git clone https://github.com/laxkc/autoclip.git
+git clone https://github.com/laxman-kc/autoclip.git
 cd autoclip
 make sync          # uv sync (worker) + npm install (web)
 make dev           # run API + worker + web locally
