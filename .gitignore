@@ -20,3 +20,6 @@ out/
 *.wav
 *.zip
 yolov8n.pt
+
+# Local promo/media working files
+contents/
