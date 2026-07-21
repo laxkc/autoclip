@@ -2,7 +2,9 @@
 
 AI system that takes a long video the user owns, finds high-retention moments,
 and produces ready-to-post vertical clips (9:16, subtitled, hooked) for
-TikTok / Reels / Shorts. Runs entirely on the local machine (Apple M4, 16 GB).
+TikTok / Reels / Shorts. Runs entirely on the user's own machine —
+cross-platform (macOS / Linux / Windows), primarily developed and tested on
+Apple Silicon. 16 GB RAM recommended.
 
 ## Read these docs before changing anything
 
