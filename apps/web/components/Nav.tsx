@@ -14,8 +14,9 @@ export default function Nav() {
   return (
     <header className="sticky top-0 z-40 border-b border-neutral-800/80 bg-neutral-950/90 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3.5">
-        <Link href="/" className="text-lg font-semibold tracking-tight">
-          Auto<span className="text-amber-400">Clip</span>
+        <Link href="/" className="flex items-center" aria-label="AutoClip home">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/autoclip-logo-dark.svg" alt="AutoClip" className="h-7 w-auto" />
         </Link>
         <nav className="flex items-center gap-1 text-sm">
           {LINKS.map((l) => (

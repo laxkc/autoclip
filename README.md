@@ -1,6 +1,9 @@
 <div align="center">
 
-# AutoClip
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/autoclip-logo-dark.svg">
+  <img alt="AutoClip" src="docs/brand/autoclip-logo-light.svg" width="440">
+</picture>
 
 **Turn long videos into ready-to-post vertical clips — locally, on your own machine.**
 
