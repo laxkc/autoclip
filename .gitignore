@@ -12,6 +12,7 @@ out/
 # Env / OS
 .env
 .env.*
+!.env.example
 .DS_Store
 
 # Runtime data lives in ~/AutoClip, never in the repo
