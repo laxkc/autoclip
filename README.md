@@ -9,6 +9,21 @@ AutoClip runs **entirely on your local machine** (tuned for Apple Silicon,
 signals, uses Claude to reason about which moments are worth clipping, and
 renders finished vertical clips with word-timed subtitles and hook overlays.
 
+![AutoClip review workspace — content lines, interest timeline, 9:16 preview with captions, and the clip properties panel](docs/screenshots/clips.png)
+
+---
+
+## Screenshots
+
+|  |  |
+|---|---|
+| **Library** — every source video with clip/review status | **Content Lines** — clips from all videos accumulate into repeatable posting formats |
+| ![Library](docs/screenshots/library.png) | ![Content Lines](docs/screenshots/content-lines.png) |
+
+The **review workspace** (shown above): the AI's understanding of the video, an
+interest timeline of selected moments, per-line clip candidates with scores, a
+compilation builder, and a live 9:16 preview with editable hook and captions.
+
 ---
 
 ## How it works
