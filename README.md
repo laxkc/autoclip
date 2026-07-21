@@ -71,6 +71,8 @@ overlays. Everything runs on your own machine — your media never leaves it.
 
 |  |  |
 |---|---|
+| **Add a video** — upload a file or paste an owned YouTube link, with an optional focus hint | **Live pipeline** — every stage runs locally with live progress |
+| ![Add a video](docs/screenshots/new-video.png) | ![Live processing pipeline](docs/screenshots/processing.png) |
 | **Library** — every source video with clip/review status | **Content Lines** — clips from all videos accumulate into repeatable posting formats |
 | ![Library](docs/screenshots/library.png) | ![Content Lines](docs/screenshots/content-lines.png) |
 
