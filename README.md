@@ -9,7 +9,7 @@ AutoClip runs **entirely on your local machine** (tuned for Apple Silicon,
 signals, uses Claude to reason about which moments are worth clipping, and
 renders finished vertical clips with word-timed subtitles and hook overlays.
 
-![AutoClip review workspace — content lines, interest timeline, 9:16 preview with captions, and the clip properties panel](docs/screenshots/clips.png)
+![AutoClip review workspace — interest timeline, clip candidates with scores, a live 9:16 preview, and the styling panel (layouts, caption presets, and color grades)](docs/screenshots/clips.png)
 
 ---
 
@@ -22,7 +22,8 @@ renders finished vertical clips with word-timed subtitles and hook overlays.
 
 The **review workspace** (shown above): the AI's understanding of the video, an
 interest timeline of selected moments, per-line clip candidates with scores, a
-compilation builder, and a live 9:16 preview with editable hook and captions.
+compilation builder, a live 9:16 preview, and a styling panel for layouts,
+caption presets, and color grades.
 
 ---
 
